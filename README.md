@@ -10,7 +10,7 @@
 
 1. Copie `.env.example` en `.env` et collez votre token Discord :
    ```
-   DISCORD_TOKEN=ton_token_ici
+   DISCORD_TOKEN=votre_token_ici
    ```
 2. `pip install -r requirements.txt`
 3. `python main/block_bot.py`
