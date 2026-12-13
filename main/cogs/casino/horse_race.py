@@ -20,8 +20,8 @@ async def setup_horse_race(bot, users_data, save_users_callback):
     
     @bot.tree.command(name="course", description="Course de chevaux — Parie sur un cheval !")
     @app_commands.describe(
-        cheval="Choisis ton cheval",
-        mise="Combien tu paries (10-1000 pièces)"
+        cheval="Choisis votre cheval",
+        mise="Combien Vous paries (10-1000 pièces)"
     )
     @app_commands.choices(cheval=[
         app_commands.Choice(name="🐎 Thunder (vitesse 1-3)", value="🐎"),
@@ -53,7 +53,7 @@ async def setup_horse_race(bot, users_data, save_users_callback):
         
         if users_data[user_id]["pieces"] < mise:
             await interaction.response.send_message(
-                f"❌ Pas assez de pièces ! Tu as {users_data[user_id]['pieces']} pièces.",
+                f"❌ Pas assez de pièces ! Vous avez {users_data[user_id]['pieces']} pièces.",
                 ephemeral=True
             )
             return
@@ -128,7 +128,7 @@ async def setup_horse_race(bot, users_data, save_users_callback):
                 color=discord.Color.green()
             )
             embed.add_field(name="🏆 Résultat final", value=create_track_visual(positions, cheval), inline=False)
-            embed.add_field(name="💰 Tu gagnes", value=f"**+{winnings} pièces** (x{multipliers[cheval]})", inline=True)
+            embed.add_field(name="💰 Vous gagnez", value=f"**+{winnings} pièces** (x{multipliers[cheval]})", inline=True)
             embed.add_field(name="💵 Nouveau solde", value=f"{users_data[user_id]['pieces']} pièces", inline=True)
         else:
             embed = discord.Embed(
@@ -137,7 +137,7 @@ async def setup_horse_race(bot, users_data, save_users_callback):
                 color=discord.Color.red()
             )
             embed.add_field(name="🏆 Résultat final", value=create_track_visual(positions, cheval), inline=False)
-            embed.add_field(name="💸 Tu perds", value=f"-{mise} pièces", inline=True)
+            embed.add_field(name="💸 Vous perdez", value=f"-{mise} pièces", inline=True)
             embed.add_field(name="💵 Nouveau solde", value=f"{users_data[user_id]['pieces']} pièces", inline=True)
         
         await message.edit(embed=embed)

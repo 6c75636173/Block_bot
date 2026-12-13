@@ -153,11 +153,11 @@ async def setup_poker(bot, users_data, save_users_callback):
         opponent_id = str(adversaire.id)
         
         if adversaire.id == interaction.user.id:
-            await interaction.response.send_message("❌ Tu ne peux pas jouer contre toi-même !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas jouer contre vous-même !", ephemeral=True)
             return
         
         if adversaire.bot:
-            await interaction.response.send_message("❌ Tu ne peux pas jouer contre un bot !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas jouer contre un bot !", ephemeral=True)
             return
         
         if mise < 10 or mise > 1000:
@@ -166,7 +166,7 @@ async def setup_poker(bot, users_data, save_users_callback):
         
         if users_data[user_id]["pieces"] < mise:
             await interaction.response.send_message(
-                f"❌ Pas assez de pièces ! Tu as {users_data[user_id]['pieces']} pièces.",
+                f"❌ Pas assez de pièces ! Vous avez {users_data[user_id]['pieces']} pièces.",
                 ephemeral=True
             )
             return
@@ -193,7 +193,7 @@ async def setup_poker(bot, users_data, save_users_callback):
             @discord.ui.button(label="✅ Accepter", style=discord.ButtonStyle.success)
             async def accept(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 if btn_interaction.user.id != adversaire.id:
-                    await btn_interaction.response.send_message("❌ Ce défi ne te concerne pas !", ephemeral=True)
+                    await btn_interaction.response.send_message("❌ Ce défi ne vous concerne pas !", ephemeral=True)
                     return
                 
                 users_data[user_id]["pieces"] -= mise
@@ -209,7 +209,7 @@ async def setup_poker(bot, users_data, save_users_callback):
             @discord.ui.button(label="❌ Refuser", style=discord.ButtonStyle.danger)
             async def refuse(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 if btn_interaction.user.id != adversaire.id:
-                    await btn_interaction.response.send_message("❌ Ce défi ne te concerne pas !", ephemeral=True)
+                    await btn_interaction.response.send_message("❌ Ce défi ne vous concerne pas !", ephemeral=True)
                     return
                 
                 await btn_interaction.response.edit_message(
@@ -280,7 +280,7 @@ def create_poker_view(game, p1_id, p2_id):
         async def check_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
             uid = str(interaction.user.id)
             if uid not in [p1_id, p2_id]:
-                await interaction.response.send_message("❌ Tu n'es pas dans cette partie !", ephemeral=True)
+                await interaction.response.send_message("❌ Vous n'êtes pas dans cette partie !", ephemeral=True)
                 return
             
             await next_phase(interaction, game, p1_id, p2_id)
@@ -289,7 +289,7 @@ def create_poker_view(game, p1_id, p2_id):
         async def fold_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
             uid = str(interaction.user.id)
             if uid not in [p1_id, p2_id]:
-                await interaction.response.send_message("❌ Tu n'es pas dans cette partie !", ephemeral=True)
+                await interaction.response.send_message("❌ Vous n'êtes pas dans cette partie !", ephemeral=True)
                 return
             
             game.players[uid]["folded"] = True

@@ -36,7 +36,7 @@ async def setup_admin(bot):
         target_data = core.get_user_data(membre.id)
         avant = target_data["pieces"]
         if montant > target_data["pieces"]:
-            await interaction.response.send_message(f"❌ {membre.mention} n'a que **{target_data['pieces']} pièces**. Tu ne peux pas en retirer {montant}.", ephemeral=True)
+            await interaction.response.send_message(f"❌ {membre.mention} n'a que **{target_data['pieces']} pièces**. Vous ne pouvez pas en retirer {montant}.", ephemeral=True)
             return
         confirmed = await ask_confirmation(interaction, f"⚠️ Retirer **{montant} pièces** à {membre.mention} (solde actuel : {avant}) ?")
         if not confirmed:
@@ -308,7 +308,7 @@ async def setup_admin(bot):
 
         @discord.ui.button(label="Pièces", style=discord.ButtonStyle.success, emoji="💰")
         async def pieces_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-            await interaction.response.send_message("Que veux-tu faire ?", view=AdminPiecesMenuView(), ephemeral=True)
+            await interaction.response.send_message("Que voulez-vous faire ?", view=AdminPiecesMenuView(), ephemeral=True)
 
         @discord.ui.button(label="XP", style=discord.ButtonStyle.primary, emoji="⭐")
         async def xp_button(self, interaction: discord.Interaction, button: discord.ui.Button):

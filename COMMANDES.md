@@ -143,7 +143,7 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 | `/travailler` | Gagner des pièces | 1 heure |
 | `/crime` | Crime risqué (40% de succès) | 30 minutes |
 | `/braquage [@complice1] [@complice2]` | Braquage en équipe (30% de succès, gains partagés) | 2 heures |
-| `/entreprise` | Boutique + gestion de ton entreprise (boutons Réclamer/Améliorer/Vendre) | — |
+| `/entreprise` | Boutique + gestion de votre entreprise (boutons Réclamer/Améliorer/Vendre) | — |
 
 **Types d'entreprise (revenus passifs, max 24h en attente) :**
 
@@ -256,7 +256,7 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 
 | Commande | Description |
 |---|---|
-| `/quotidien [@membre]` | Réclame la récompense du jour, ou consulte le streak (le tien ou celui d'un membre si déjà réclamé / si @membre précisé) |
+| `/quotidien [@membre]` | Réclame la récompense du jour, ou consulte le streak (le vôtre ou celui d'un membre si déjà réclamé / si @membre précisé) |
 | `/periode` | Période actuelle et bonus en cours |
 
 **Récompense quotidienne :** base 100 pièces + bonus streak (+50/jour, max +500) + bonus
@@ -279,13 +279,13 @@ semaine tous les 7 jours (+1000 pièces).
 
 | Succès | Condition | Récompense |
 |---|---|---|
-| 🩸 First Blood | Perds tes premiers 100 pièces au casino | 50 pièces |
+| 🩸 First Blood | Perds vos premiers 100 pièces au casino | 50 pièces |
 | 🎰 Gambler | Joue 100 parties au casino | 500 pièces |
 | 💎 High Roller | Mise 10 000 pièces en une partie | 1 000 pièces |
 | 🍀 Lucky Streak | Gagne 10 parties d'affilée | 2 000 pièces |
 | 💸 Broke | Tombe à 0 pièce | 100 pièces |
 | 💰 Millionaire | Atteins 10 000 pièces | 500 pièces |
-| 💑 Married | Marie-toi avec quelqu'un | 300 pièces |
+| 💑 Married | Marie-vous avec quelqu'un | 300 pièces |
 | 💔 Divorced | Divorce | 100 pièces |
 | 👑 Gang Leader | Crée un gang | 500 pièces |
 | 👷 Worker | Travaille 50 fois | 1 000 pièces |

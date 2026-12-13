@@ -10,7 +10,7 @@ Usage :
 1. Place ce fichier à côté de block_bot.py (dans main/)
 2. Lance-le une fois : python clear_commands.py
 3. Attends le message "Nettoyage terminé"
-4. Relance ton bot normalement (block_bot.py) — il resynchronisera les commandes actuelles
+4. Relance votre bot normalement (block_bot.py) — il resynchronisera les commandes actuelles
 5. Supprime ce fichier, il ne sert qu'une fois
 """
 
@@ -44,7 +44,7 @@ async def on_ready():
         await bot.tree.sync(guild=guild)
         print(f"✅ Commandes vidées pour le serveur : {guild.name}")
 
-    print("\n🎉 Nettoyage terminé ! Relance maintenant ton bot normal (block_bot.py).")
+    print("\n🎉 Nettoyage terminé ! Relance maintenant votre bot normal (block_bot.py).")
     print("   Les commandes globales peuvent prendre jusqu'à 1h pour réapparaître partout,")
     print("   mais généralement c'est immédiat ou en quelques minutes.")
 

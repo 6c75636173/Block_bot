@@ -13,7 +13,7 @@ async def setup_fun(bot):
     @app_commands.describe(membre="La personne à câliner")
     async def hug(interaction: discord.Interaction, membre: discord.Member):
         if membre.id == interaction.user.id:
-            await interaction.response.send_message("🤗 Tu te fais un auto-câlin... Mignon !")
+            await interaction.response.send_message("🤗 Vous vous fais un auto-câlin... Mignon !")
             return
     
         messages = [
@@ -43,7 +43,7 @@ async def setup_fun(bot):
         await interaction.response.send_message(f"🔥 {random.choice(roasts)}")
 
     @fun_group.command(name="boule_magique", description="Pose une question à la boule magique")
-    @app_commands.describe(question="Ta question")
+    @app_commands.describe(question="votre question")
     async def eightball(interaction: discord.Interaction, question: str):
         responses = [
             "✅ Oui, absolument !",
@@ -53,7 +53,7 @@ async def setup_fun(bot):
             "🤔 Peut-être",
             "🤔 Demande à nouveau plus tard",
             "🤔 Je ne peux pas prédire maintenant",
-            "🤔 Concentre-toi et redemande",
+            "🤔 Concentre-vous et redemande",
             "❌ N'y compte pas",
             "❌ Très peu probable",
             "❌ Non",
@@ -66,7 +66,7 @@ async def setup_fun(bot):
     
         await interaction.response.send_message(embed=embed)
 
-    @fun_group.command(name="paff", description="Mesure ton paff (virtuel évidemment)")
+    @fun_group.command(name="paff", description="Mesure votre paff (virtuel évidemment)")
     async def pp(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
     

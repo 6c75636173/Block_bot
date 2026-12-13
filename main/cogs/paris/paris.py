@@ -63,15 +63,15 @@ async def setup_paris(bot):
             return
     
         if user_data["pieces"] < montant:
-            await interaction.response.send_message(f"❌ Tu n'as que {user_data['pieces']} pièces !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous n'avez que {user_data['pieces']} pièces !", ephemeral=True)
             return
     
         user_data["pieces"] -= montant
         core.save_data(core.USERS_FILE, core.users_data)
     
-        completed_challenge = update_challenge_progress(interaction.user.id, "spent", montant)
+        completed_challenge = core.update_challenge_progress(interaction.user.id, "spent", montant)
         if completed_challenge:
-            await complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
+            await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
     
         user_id = str(interaction.user.id)
         bet["participants"][user_id] = {
@@ -83,7 +83,7 @@ async def setup_paris(bot):
     
         embed = discord.Embed(
             title="✅ Pari placé !",
-            description=f"Tu as parié **{montant} pièces** sur :\n**{chosen_option}**",
+            description=f"Vous avez parié **{montant} pièces** sur :\n**{chosen_option}**",
             color=discord.Color.green()
         )
         embed.add_field(name="Solde restant", value=f"💰 {user_data['pieces']} pièces")

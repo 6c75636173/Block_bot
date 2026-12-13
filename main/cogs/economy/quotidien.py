@@ -7,8 +7,8 @@ import core
 
 async def setup_quotidien(bot):
 
-    @bot.tree.command(name="quotidien", description="Récupère ta récompense quotidienne (ou consulte ton streak / celui d'un membre)")
-    @app_commands.describe(membre="Consulter le streak de ce membre au lieu de réclamer ta récompense (optionnel)")
+    @bot.tree.command(name="quotidien", description="Récupère votre récompense quotidienne (ou consulte votre streak / celui d'un membre)")
+    @app_commands.describe(membre="Consulter le streak de ce membre au lieu de réclamer votre récompense (optionnel)")
     async def daily(interaction: discord.Interaction, membre: discord.Member = None):
         if membre is not None and membre.id != interaction.user.id:
             await _show_streak_info(interaction, membre)
@@ -55,7 +55,7 @@ async def setup_quotidien(bot):
 
         embed = discord.Embed(
             title="💰 Récompense quotidienne !",
-            description="Tu as récupéré tes pièces quotidiennes !",
+            description="Vous avez récupéré vos pièces quotidiennes !",
             color=discord.Color.gold()
         )
         embed.add_field(name="Récompense de base", value=f"💵 {base_reward} pièces", inline=True)
@@ -68,7 +68,7 @@ async def setup_quotidien(bot):
         embed.add_field(name="Streak actuel", value=f"🔥 **{streak} jour(s)**", inline=True)
         embed.add_field(name="Nouveau solde", value=f"💰 {user_data['pieces']} pièces", inline=True)
 
-        embed.set_footer(text="Reviens demain pour continuer ton streak !")
+        embed.set_footer(text="Reviens demain pour continuer votre streak !")
 
         await interaction.response.send_message(embed=embed)
 

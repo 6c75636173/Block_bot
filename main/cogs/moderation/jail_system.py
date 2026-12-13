@@ -33,7 +33,7 @@ async def setup_jail_system(bot):
         guild_id = str(interaction.guild.id)
         
         if membre.id == interaction.user.id:
-            await interaction.response.send_message("❌ Tu ne peux pas t'emprisonner !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas vous emprisonner !", ephemeral=True)
             return
         
         if membre.guild_permissions.administrator:

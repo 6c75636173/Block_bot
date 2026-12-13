@@ -10,7 +10,7 @@ from utils import SPECIAL_ITEMS
 def build_shop_embed():
     embed = discord.Embed(
         title="🛒 Boutique du serveur",
-        description="Achète des objets avec tes pièces ! Utilise le bouton 🛍️ ci-dessous, ou `/acheter [nom]`.",
+        description="Achète des objets avec vos pièces ! Utilise le bouton 🛍️ ci-dessous, ou `/acheter [nom]`.",
         color=discord.Color.green()
     )
     for item_name, item_data in core.shop_items.items():
@@ -45,7 +45,7 @@ async def execute_shop_purchase(interaction: discord.Interaction, item: str):
         await interaction.response.send_message("❌ Cet objet ne peut être acheté que depuis un serveur.", ephemeral=True)
         return
     if user_data["pieces"] < item_data["prix"]:
-        await interaction.response.send_message(f"❌ Tu n'as pas assez de pièces ! Il te faut {item_data['prix']} pièces.", ephemeral=True)
+        await interaction.response.send_message(f"❌ Vous n'avez pas assez de pièces ! Il vous faut {item_data['prix']} pièces.", ephemeral=True)
         return
 
     user_data["pieces"] -= item_data["prix"]
@@ -63,7 +63,7 @@ async def execute_shop_purchase(interaction: discord.Interaction, item: str):
             )
             return
         core.save_data(core.USERS_FILE, core.users_data)
-        embed = discord.Embed(title="✅ Achat réussi !", description=f"Tu as acheté **{item}** pour {item_data['prix']} pièces !", color=discord.Color.green())
+        embed = discord.Embed(title="✅ Achat réussi !", description=f"Vous avez acheté **{item}** pour {item_data['prix']} pièces !", color=discord.Color.green())
         embed.add_field(name="⏳ Rôle actif jusqu'au", value=f"<t:{int(expiry.timestamp())}:F>", inline=False)
         embed.add_field(name="Pièces restantes", value=f"💰 {user_data['pieces']}")
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -80,7 +80,7 @@ async def execute_shop_purchase(interaction: discord.Interaction, item: str):
     if completed_challenge:
         await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
 
-    embed = discord.Embed(title="✅ Achat réussi !", description=f"Tu as acheté **{item}** pour {item_data['prix']} pièces !", color=discord.Color.green())
+    embed = discord.Embed(title="✅ Achat réussi !", description=f"Vous avez acheté **{item}** pour {item_data['prix']} pièces !", color=discord.Color.green())
     if item_type == "limited":
         embed.add_field(name="📦 Stock restant", value=str(item_data["stock"]), inline=True)
     embed.add_field(name="Pièces restantes", value=f"💰 {user_data['pieces']}")
@@ -121,14 +121,14 @@ class ShopView(discord.ui.View):
 
     @discord.ui.button(label="Marché entre joueurs", style=discord.ButtonStyle.primary, emoji="🏪")
     async def market_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("Que veux-tu faire sur le marché entre joueurs ?", view=items_system.MarketMenuView(), ephemeral=True)
+        await interaction.response.send_message("Que voulez-vous faire sur le marché entre joueurs ?", view=items_system.MarketMenuView(), ephemeral=True)
 
     @discord.ui.button(label="Mon inventaire", style=discord.ButtonStyle.secondary, emoji="🎒")
     async def inventory_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_data = core.get_user_data(interaction.user.id)
         inv = user_data.get("inventaire", [])
-        content = ", ".join(inv) if inv else "Ton inventaire est vide."
-        await interaction.response.send_message(f"🎒 **Ton inventaire :**\n{content}", ephemeral=True)
+        content = ", ".join(inv) if inv else "Votre inventaire est vide."
+        await interaction.response.send_message(f"🎒 **Votre inventaire :**\n{content}", ephemeral=True)
 
 
 async def shop_item_autocomplete(interaction: discord.Interaction, current: str):
@@ -153,7 +153,7 @@ async def setup_boutique(bot):
     async def buy(interaction: discord.Interaction, item: str):
         await execute_shop_purchase(interaction, item)
 
-    @bot.tree.command(name="inventaire", description="Affiche ton inventaire complet")
+    @bot.tree.command(name="inventaire", description="Affiche Votre inventaire complet")
     async def inventory(interaction: discord.Interaction):
         user_data = core.get_user_data(interaction.user.id)
         user_id = str(interaction.user.id)
@@ -164,7 +164,7 @@ async def setup_boutique(bot):
         has_special_items = bool(user_special_items)
 
         if not has_shop_items and not has_special_items:
-            await interaction.response.send_message("🎒 Ton inventaire est complètement vide !", ephemeral=True)
+            await interaction.response.send_message("🎒 Votre inventaire est complètement vide !", ephemeral=True)
             return
 
         embed = discord.Embed(title=f"🎒 Inventaire de {interaction.user.display_name}", color=discord.Color.purple())

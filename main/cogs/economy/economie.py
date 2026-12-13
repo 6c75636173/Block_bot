@@ -10,11 +10,11 @@ async def setup_economie(bot):
     @app_commands.describe(membre="Le membre à qui donner", montant="Montant à donner", raison="Raison optionnelle (ex: remboursement)")
     async def give(interaction: discord.Interaction, membre: discord.Member, montant: int, raison: str = None):
         if membre.id == interaction.user.id:
-            await interaction.response.send_message("❌ Tu ne peux pas te donner des pièces à toi-même !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas vous donner des pièces à vous-même !", ephemeral=True)
             return
 
         if membre.bot:
-            await interaction.response.send_message("❌ Tu ne peux pas donner des pièces à un bot !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas donner des pièces à un bot !", ephemeral=True)
             return
 
         if montant < 10:
@@ -25,7 +25,7 @@ async def setup_economie(bot):
         receiver_data = core.get_user_data(membre.id)
 
         if giver_data["pieces"] < montant:
-            await interaction.response.send_message(f"❌ Tu n'as que {giver_data['pieces']} pièces !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous n'avez que {giver_data['pieces']} pièces !", ephemeral=True)
             return
 
         giver_data["pieces"] -= montant

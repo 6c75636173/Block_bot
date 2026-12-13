@@ -40,13 +40,13 @@ cooldowns = load_data(COOLDOWNS_FILE)  # {user_id: {"work": timestamp, "crime": 
 
 # ========== DÉFINITION DES ACHIEVEMENTS ==========
 ACHIEVEMENT_LIST = {
-    "first_blood": {"name": "🩸 First Blood", "description": "Perds tes premiers 100 pièces au casino", "reward": 50},
+    "first_blood": {"name": "🩸 First Blood", "description": "Perds vos premiers 100 pièces au casino", "reward": 50},
     "gambler": {"name": "🎰 Gambler", "description": "Joue 100 parties au casino", "reward": 500},
     "high_roller": {"name": "💎 High Roller", "description": "Mise 10000 pièces en une seule partie", "reward": 1000},
     "lucky_streak": {"name": "🍀 Lucky Streak", "description": "Gagne 10 parties de casino d'affilée", "reward": 2000},
     "broke": {"name": "💸 Broke", "description": "Tombe à 0 pièces", "reward": 100},
     "millionaire": {"name": "💰 Millionaire", "description": "Atteins 10000 pièces", "reward": 500},
-    "married": {"name": "💑 Married", "description": "Marie-toi avec quelqu'un", "reward": 300},
+    "married": {"name": "💑 Married", "description": "Marie-vous avec quelqu'un", "reward": 300},
     "divorced": {"name": "💔 Divorced", "description": "Divorce (triste...)", "reward": 100},
     "gang_leader": {"name": "👑 Gang Leader", "description": "Crée un gang", "reward": 500},
     "worker": {"name": "👷 Worker", "description": "Travaille 50 fois", "reward": 1000},
@@ -100,16 +100,16 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
         partner_id = str(personne.id)
         
         if personne.bot:
-            await interaction.response.send_message("❌ Tu ne peux pas épouser un bot !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas épouser un bot !", ephemeral=True)
             return
         
         if user_id == partner_id:
-            await interaction.response.send_message("❌ Tu ne peux pas t'épouser toi-même !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas vous épouser vous-même !", ephemeral=True)
             return
         
         if user_id in marriages:
             current_partner = await bot.fetch_user(int(marriages[user_id]))
-            await interaction.response.send_message(f"❌ Tu es déjà marié(e) avec {current_partner.mention} !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous êtes déjà marié(e) avec {current_partner.mention} !", ephemeral=True)
             return
         
         if partner_id in marriages:
@@ -118,7 +118,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
         
         embed = discord.Embed(
             title="💍 Demande en mariage",
-            description=f"{interaction.user.mention} demande {personne.mention} en mariage !\n\n💕 Acceptes-tu de partager tes gains et pertes ?",
+            description=f"{interaction.user.mention} demande {personne.mention} en mariage !\n\n💕 Acceptez-vous de partager vos gains et pertes ?",
             color=discord.Color.pink()
         )
         
@@ -129,7 +129,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
             @discord.ui.button(label="💕 Accepter", style=discord.ButtonStyle.success)
             async def accept(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != personne.id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ta demande !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre demande !", ephemeral=True)
                     return
                 
                 marriages[user_id] = partner_id
@@ -154,7 +154,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
             @discord.ui.button(label="💔 Refuser", style=discord.ButtonStyle.danger)
             async def decline(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != personne.id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ta demande !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre demande !", ephemeral=True)
                     return
                 
                 decline_embed = discord.Embed(
@@ -168,12 +168,12 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
         view = MarriageView()
         await interaction.response.send_message(embed=embed, view=view)
     
-    @bot.tree.command(name="divorce", description="Divorce de ton partenaire")
+    @bot.tree.command(name="divorce", description="Divorce de votre partenaire")
     async def divorce(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
         
         if user_id not in marriages:
-            await interaction.response.send_message("❌ Tu n'es pas marié(e) !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas marié(e) !", ephemeral=True)
             return
         
         partner_id = marriages[user_id]
@@ -198,11 +198,11 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
         await interaction.response.send_message(embed=embed)
         
         try:
-            await partner.send(f"💔 {interaction.user.mention} a divorcé de toi sur **{interaction.guild.name}**...")
+            await partner.send(f"💔 {interaction.user.mention} a divorcé de vous sur **{interaction.guild.name}**...")
         except:
             pass
     
-    @bot.tree.command(name="partenaire", description="Voir ton partenaire")
+    @bot.tree.command(name="partenaire", description="Voir votre partenaire")
     async def partner(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
         user_id = str(target.id)
@@ -235,7 +235,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         
         for gang_id, gang_data in gangs.items():
             if user_id in gang_data["members"] or user_id == gang_data["leader"]:
-                await interaction.response.send_message(f"❌ Tu es déjà dans le gang **{gang_data['name']}** !", ephemeral=True)
+                await interaction.response.send_message(f"❌ Vous êtes déjà dans le gang **{gang_data['name']}** !", ephemeral=True)
                 return
         
         cost = 1000
@@ -272,7 +272,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         
         await interaction.response.send_message(embed=embed)
     
-    @gang_group.command(name="inviter", description="Invite quelqu'un dans ton gang")
+    @gang_group.command(name="inviter", description="Invite quelqu'un dans votre gang")
     @app_commands.describe(membre="Membre à inviter")
     async def gang_invite(interaction: discord.Interaction, membre: discord.Member):
         user_id = str(interaction.user.id)
@@ -285,7 +285,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
                 break
         
         if not user_gang:
-            await interaction.response.send_message("❌ Tu n'es pas leader d'un gang !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas leader d'un gang !", ephemeral=True)
             return
         
         for gang_id, gang_data in gangs.items():
@@ -297,7 +297,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         
         embed = discord.Embed(
             title="📩 Invitation au gang",
-            description=f"{membre.mention}, {interaction.user.mention} t'invite à rejoindre le gang **{gang_data['name']}** !",
+            description=f"{membre.mention}, {interaction.user.mention} vous invite à rejoindre le gang **{gang_data['name']}** !",
             color=discord.Color.purple()
         )
         
@@ -308,7 +308,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
             @discord.ui.button(label="✅ Accepter", style=discord.ButtonStyle.success)
             async def accept(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != membre.id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton invitation !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre invitation !", ephemeral=True)
                     return
                 
                 gang_data["members"].append(target_id)
@@ -325,7 +325,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
             @discord.ui.button(label="❌ Refuser", style=discord.ButtonStyle.danger)
             async def decline(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != membre.id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton invitation !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre invitation !", ephemeral=True)
                     return
                 
                 decline_embed = discord.Embed(
@@ -351,7 +351,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
                 break
         
         if not user_gang:
-            await interaction.response.send_message("❌ Tu n'es pas dans un gang !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas dans un gang !", ephemeral=True)
             return
         
         if montant < 10:
@@ -359,7 +359,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
             return
         
         if users_data[user_id]["pieces"] < montant:
-            await interaction.response.send_message(f"❌ Tu n'as que {users_data[user_id]['pieces']} pièces !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous n'avez que {users_data[user_id]['pieces']} pièces !", ephemeral=True)
             return
         
         users_data[user_id]["pieces"] -= montant
@@ -390,7 +390,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
                 break
         
         if not user_gang:
-            await interaction.response.send_message("❌ Tu n'es pas leader d'un gang !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas leader d'un gang !", ephemeral=True)
             return
         
         if montant < 10:
@@ -415,7 +415,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         
         await interaction.response.send_message(embed=embed)
     
-    @gang_group.command(name="info", description="Affiche les infos de ton gang")
+    @gang_group.command(name="info", description="Affiche les infos de votre gang")
     async def gang_info(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
         
@@ -426,7 +426,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
                 break
         
         if not user_gang:
-            await interaction.response.send_message("❌ Tu n'es pas dans un gang !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas dans un gang !", ephemeral=True)
             return
         
         leader = await bot.fetch_user(int(user_gang["leader"]))
@@ -447,7 +447,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         
         await interaction.response.send_message(embed=embed)
     
-    @gang_group.command(name="quitter", description="Quitte ton gang")
+    @gang_group.command(name="quitter", description="Quitte votre gang")
     async def gang_leave(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
         
@@ -460,12 +460,12 @@ async def setup_gang_commands(bot, users_data, save_users_data):
                 break
         
         if not user_gang:
-            await interaction.response.send_message("❌ Tu n'es pas dans un gang !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas dans un gang !", ephemeral=True)
             return
         
         if user_gang["leader"] == user_id:
             await interaction.response.send_message(
-                "❌ Tu es le leader. Utilise `/gang dissoudre` pour dissoudre le gang, ou transmets le lead à un autre membre.",
+                "❌ Vous êtes le leader. Utilise `/gang dissoudre` pour dissoudre le gang, ou transmets le lead à un autre membre.",
                 ephemeral=True
             )
             return
@@ -473,9 +473,9 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         user_gang["members"].remove(user_id)
         save_data(GANGS_FILE, gangs)
         
-        await interaction.response.send_message(f"✅ Tu as quitté le gang **{user_gang['name']}** !")
+        await interaction.response.send_message(f"✅ Vous avez quitté le gang **{user_gang['name']}** !")
     
-    @gang_group.command(name="dissoudre", description="Dissout ton gang (leader seulement)")
+    @gang_group.command(name="dissoudre", description="Dissout votre gang (leader seulement)")
     async def gang_disband(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
         
@@ -488,7 +488,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
                 break
         
         if not user_gang:
-            await interaction.response.send_message("❌ Tu n'es pas leader d'un gang !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous n'êtes pas leader d'un gang !", ephemeral=True)
             return
         
         # Retourner les pièces de la banque au leader
@@ -518,7 +518,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
 # ========== ACHIEVEMENTS ==========
 
 async def setup_achievement_commands(bot, users_data):
-    @bot.tree.command(name="succes", description="Affiche tes succès")
+    @bot.tree.command(name="succes", description="Affiche vos succès")
     async def achievements_cmd(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
         user_id = str(target.id)
@@ -557,7 +557,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             minutes = int(time_left_s / 60)
             seconds = int(time_left_s % 60)
             await interaction.response.send_message(
-                f"⏰ Tu es fatigué ! Attends encore {minutes}m {seconds}s avant de retravailler.",
+                f"⏰ Vous êtes fatigué ! Attends encore {minutes}m {seconds}s avant de retravailler.",
                 ephemeral=True
             )
             return
@@ -593,7 +593,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
         
         embed = discord.Embed(
             title=job["name"],
-            description=f"Tu as travaillé dur et gagné **{earnings} pièces** !",
+            description=f"Vous avez travaillé dur et gagné **{earnings} pièces** !",
             color=discord.Color.green()
         )
         
@@ -606,7 +606,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             )
         
         embed.add_field(name="Nouveau solde", value=f"💰 {users_data[user_id]['pieces']} pièces")
-        embed.set_footer(text="Tu pourras retravailler dans 1 heure")
+        embed.set_footer(text="Vous pourras retravailler dans 1 heure")
         
         await interaction.response.send_message(embed=embed)
     
@@ -620,7 +620,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             minutes = int(time_left_s / 60)
             seconds = int(time_left_s % 60)
             await interaction.response.send_message(
-                f"🚔 La police te surveille ! Attends {minutes}m {seconds}s.",
+                f"🚔 La police vous surveille ! Attends {minutes}m {seconds}s.",
                 ephemeral=True
             )
             return
@@ -655,7 +655,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             
             embed = discord.Embed(
                 title=f"✅ {crime_chosen['name']} réussi !",
-                description=f"Tu as gagné **{earnings} pièces** !",
+                description=f"Vous avez gagné **{earnings} pièces** !",
                 color=discord.Color.green()
             )
             
@@ -675,7 +675,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             
             embed = discord.Embed(
                 title=f"🚔 {crime_chosen['name']} raté !",
-                description=f"Tu t'es fait prendre ! **-{penalty} pièces**",
+                description=f"Vous vous êtes fait prendre ! **-{penalty} pièces**",
                 color=discord.Color.red()
             )
             embed.add_field(name="Nouveau solde", value=f"💰 {users_data[user_id]['pieces']} pièces")
@@ -710,7 +710,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
                 await interaction.response.send_message("❌ Les bots ne peuvent pas participer !", ephemeral=True)
                 return
             if complice.id == interaction.user.id:
-                await interaction.response.send_message("❌ T'as pas besoin de te rajouter toi-même !", ephemeral=True)
+                await interaction.response.send_message("❌ Vous n'avez pas besoin de vous rajouter vous-même !", ephemeral=True)
                 return
         
         # Dédupliquer si même personne mentionnée deux fois
@@ -760,10 +760,10 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             async def accept(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 cid = str(button_interaction.user.id)
                 if cid not in pending:
-                    await button_interaction.response.send_message("❌ Tu n'es pas invité dans ce braquage !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Vous n'êtes pas invité dans ce braquage !", ephemeral=True)
                     return
                 if pending[cid] is not None:
-                    await button_interaction.response.send_message("❌ Tu as déjà répondu !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Vous avez déjà répondu !", ephemeral=True)
                     return
 
                 pending[cid] = True
@@ -791,10 +791,10 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             async def refuse(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 cid = str(button_interaction.user.id)
                 if cid not in pending:
-                    await button_interaction.response.send_message("❌ Tu n'es pas invité dans ce braquage !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Vous n'êtes pas invité dans ce braquage !", ephemeral=True)
                     return
                 if pending[cid] is not None:
-                    await button_interaction.response.send_message("❌ Tu as déjà répondu !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Vous avez déjà répondu !", ephemeral=True)
                     return
 
                 pending[cid] = False
@@ -895,15 +895,15 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
         target_id = str(membre.id)
         
         if membre.bot:
-            await interaction.response.send_message("❌ Tu ne peux pas trader avec un bot !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas trader avec un bot !", ephemeral=True)
             return
         
         if user_id == target_id:
-            await interaction.response.send_message("❌ Tu ne peux pas trader avec toi-même !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas trader avec vous-même !", ephemeral=True)
             return
         
         if objet not in users_data[user_id].get("inventaire", []):
-            await interaction.response.send_message(f"❌ Tu n'as pas **{objet}** dans ton inventaire !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous n'avez pas **{objet}** dans Votre inventaire !", ephemeral=True)
             return
         
         embed = discord.Embed(
@@ -919,7 +919,7 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
             @discord.ui.button(label="✅ Accepter", style=discord.ButtonStyle.success)
             async def accept(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != membre.id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton échange !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre échange !", ephemeral=True)
                     return
                 
                 users_data[user_id]["inventaire"].remove(objet)
@@ -941,7 +941,7 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
             @discord.ui.button(label="❌ Refuser", style=discord.ButtonStyle.danger)
             async def decline(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != membre.id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton échange !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre échange !", ephemeral=True)
                     return
                 
                 decline_embed = discord.Embed(
@@ -962,11 +962,11 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
         opponent_id = str(adversaire.id)
         
         if adversaire.bot:
-            await interaction.response.send_message("❌ Tu ne peux pas défier un bot !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas défier un bot !", ephemeral=True)
             return
         
         if user_id == opponent_id:
-            await interaction.response.send_message("❌ Tu ne peux pas te défier toi-même !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas vous défier vous-même !", ephemeral=True)
             return
         
         if mise < 10:
@@ -974,7 +974,7 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
             return
         
         if users_data[user_id]["pieces"] < mise:
-            await interaction.response.send_message(f"❌ Tu n'as que {users_data[user_id]['pieces']} pièces !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous n'avez que {users_data[user_id]['pieces']} pièces !", ephemeral=True)
             return
         
         if users_data[opponent_id]["pieces"] < mise:
@@ -1043,18 +1043,18 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
                 
                 if button_interaction.user.id == interaction.user.id:
                     if player_choice is not None:
-                        await button_interaction.response.send_message("❌ Tu as déjà choisi !", ephemeral=True)
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
                         return
                     player_choice = "🪨"
-                    await button_interaction.response.send_message("✅ Tu as choisi Pierre !", ephemeral=True)
+                    await button_interaction.response.send_message("✅ Vous avez choisi Pierre !", ephemeral=True)
                 elif button_interaction.user.id == adversaire.id:
                     if opponent_choice is not None:
-                        await button_interaction.response.send_message("❌ Tu as déjà choisi !", ephemeral=True)
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
                         return
                     opponent_choice = "🪨"
-                    await button_interaction.response.send_message("✅ Tu as choisi Pierre !", ephemeral=True)
+                    await button_interaction.response.send_message("✅ Vous avez choisi Pierre !", ephemeral=True)
                 else:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton duel !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
                     return
                 
                 await self.check_winner(button_interaction)
@@ -1065,18 +1065,18 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
                 
                 if button_interaction.user.id == interaction.user.id:
                     if player_choice is not None:
-                        await button_interaction.response.send_message("❌ Tu as déjà choisi !", ephemeral=True)
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
                         return
                     player_choice = "📄"
-                    await button_interaction.response.send_message("✅ Tu as choisi Papier !", ephemeral=True)
+                    await button_interaction.response.send_message("✅ Vous avez choisi Papier !", ephemeral=True)
                 elif button_interaction.user.id == adversaire.id:
                     if opponent_choice is not None:
-                        await button_interaction.response.send_message("❌ Tu as déjà choisi !", ephemeral=True)
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
                         return
                     opponent_choice = "📄"
-                    await button_interaction.response.send_message("✅ Tu as choisi Papier !", ephemeral=True)
+                    await button_interaction.response.send_message("✅ Vous avez choisi Papier !", ephemeral=True)
                 else:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton duel !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
                     return
                 
                 await self.check_winner(button_interaction)
@@ -1087,18 +1087,18 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
                 
                 if button_interaction.user.id == interaction.user.id:
                     if player_choice is not None:
-                        await button_interaction.response.send_message("❌ Tu as déjà choisi !", ephemeral=True)
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
                         return
                     player_choice = "✂️"
-                    await button_interaction.response.send_message("✅ Tu as choisi Ciseaux !", ephemeral=True)
+                    await button_interaction.response.send_message("✅ Vous avez choisi Ciseaux !", ephemeral=True)
                 elif button_interaction.user.id == adversaire.id:
                     if opponent_choice is not None:
-                        await button_interaction.response.send_message("❌ Tu as déjà choisi !", ephemeral=True)
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
                         return
                     opponent_choice = "✂️"
-                    await button_interaction.response.send_message("✅ Tu as choisi Ciseaux !", ephemeral=True)
+                    await button_interaction.response.send_message("✅ Vous avez choisi Ciseaux !", ephemeral=True)
                 else:
-                    await button_interaction.response.send_message("❌ Ce n'est pas ton duel !", ephemeral=True)
+                    await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
                     return
                 
                 await self.check_winner(button_interaction)

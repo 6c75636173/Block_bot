@@ -94,7 +94,7 @@ async def setup_business_system(bot, users_data, save_users_callback):
     
     # ========== /business (UNIFIÉ) ==========
     
-    @bot.tree.command(name="entreprise", description="Gérer ton entreprise (boutique + ton entreprise actuelle)")
+    @bot.tree.command(name="entreprise", description="Gérer votre entreprise (boutique + votre entreprise actuelle)")
     async def business(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
         
@@ -113,7 +113,7 @@ async def setup_business_system(bot, users_data, save_users_callback):
             embed.add_field(name="💰 Revenu", value=f"{current_income} pièces/h", inline=True)
             embed.add_field(name="💵 Gains en attente", value=f"**{pending} pièces**\n({hours:.1f}h)", inline=False)
             
-            embed.set_footer(text="Utilise les boutons ci-dessous pour gérer ton business")
+            embed.set_footer(text="Utilise les boutons ci-dessous pour gérer votre business")
             
             await interaction.response.send_message(embed=embed, view=ManageBusinessView(business_data, users_data, save_business, save_users_callback))
         
@@ -161,12 +161,12 @@ class BuyBusinessView(discord.ui.View):
             biz = BUSINESS_TYPES[biz_id]
             
             if user_id in self.business_data:
-                await interaction.response.send_message("❌ Tu as déjà un business !", ephemeral=True)
+                await interaction.response.send_message("❌ Vous avez déjà un business !", ephemeral=True)
                 return
             
             if self.users_data[user_id]["pieces"] < biz["price"]:
                 await interaction.response.send_message(
-                    f"❌ Pas assez de pièces ! Il te faut {biz['price']} pièces.",
+                    f"❌ Pas assez de pièces ! Il vous faut {biz['price']} pièces.",
                     ephemeral=True
                 )
                 return
@@ -185,7 +185,7 @@ class BuyBusinessView(discord.ui.View):
             
             embed = discord.Embed(
                 title="🎉 Business acheté !",
-                description=f"Tu es propriétaire de **{biz['name']}** !",
+                description=f"Vous êtes propriétaire de **{biz['name']}** !",
                 color=discord.Color.green()
             )
             embed.add_field(name="💰 Revenu", value=f"{income} pièces/h", inline=True)
@@ -237,7 +237,7 @@ class ManageBusinessView(discord.ui.View):
         
         if self.users_data[user_id]["pieces"] < upgrade_cost:
             await interaction.response.send_message(
-                f"❌ Pas assez de pièces ! Il te faut {upgrade_cost} pièces.",
+                f"❌ Pas assez de pièces ! Il vous faut {upgrade_cost} pièces.",
                 ephemeral=True
             )
             return
@@ -274,7 +274,7 @@ class ManageBusinessView(discord.ui.View):
             @discord.ui.button(label="✅ Confirmer", style=discord.ButtonStyle.danger)
             async def confirm(self, btn_interaction: discord.Interaction, btn: discord.ui.Button):
                 if str(btn_interaction.user.id) != user_id:
-                    await btn_interaction.response.send_message("❌ Pas ton business !", ephemeral=True)
+                    await btn_interaction.response.send_message("❌ Pas votre business !", ephemeral=True)
                     return
                 
                 self.users_data[user_id]["pieces"] += refund + pending
@@ -283,7 +283,7 @@ class ManageBusinessView(discord.ui.View):
                 self.save_business()
                 
                 await btn_interaction.response.edit_message(
-                    content=f"✅ Business vendu ! Tu récupères {refund + pending} pièces.",
+                    content=f"✅ Business vendu ! Vous récupérez {refund + pending} pièces.",
                     view=None
                 )
             

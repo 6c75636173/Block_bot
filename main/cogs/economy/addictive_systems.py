@@ -232,7 +232,7 @@ class ScratchView(discord.ui.View):
     
     async def scratch_callback(self, interaction: discord.Interaction):
         if str(interaction.user.id) != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas ton ticket !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre ticket !", ephemeral=True)
             return
         
         custom_id = interaction.data["custom_id"]
@@ -255,7 +255,7 @@ class ScratchView(discord.ui.View):
     
     async def reveal_all_callback(self, interaction: discord.Interaction):
         if str(interaction.user.id) != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas ton ticket !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre ticket !", ephemeral=True)
             return
         
         rows, cols = TICKET_TYPES[self.ticket["type"]]["grid"]
@@ -280,7 +280,7 @@ class ScratchView(discord.ui.View):
             embed.color = discord.Color.gold()
             embed.add_field(
                 name="🎉 GAGNANT !",
-                value=f"Tu gagnes **{prize} pièces** !",
+                value=f"Vous gagnez **{prize} pièces** !",
                 inline=False
             )
             
@@ -291,7 +291,7 @@ class ScratchView(discord.ui.View):
             embed.color = discord.Color.orange()
             embed.add_field(
                 name="😮 Presque !",
-                value=f"Il te manquait juste 1 **{nm_symbol}** pour gagner ! Retente ta chance !",
+                value=f"Il vous manquait juste 1 **{nm_symbol}** pour gagner ! Retente votre chance !",
                 inline=False
             )
         
@@ -441,7 +441,7 @@ class BoxOpenView(discord.ui.View):
     @discord.ui.button(label="🎁 Ouvrir la caisse", style=discord.ButtonStyle.success)
     async def open_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas ta caisse !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre caisse !", ephemeral=True)
             return
         
         if self.revealed:
@@ -617,7 +617,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         
         if users_data[user_id]["pieces"] < config["price"]:
             await interaction.response.send_message(
-                f"❌ Tu n'as pas assez de pièces ! Il te faut {config['price']} pièces.",
+                f"❌ Vous n'avez pas assez de pièces ! Il vous faut {config['price']} pièces.",
                 ephemeral=True
             )
             return
@@ -650,7 +650,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         if is_free:
             embed.add_field(
                 name="🎉 STREAK BONUS !",
-                value="Tu as acheté 5 tickets d'affilée, celui-ci est **GRATUIT** !",
+                value="Vous avez acheté 5 tickets d'affilée, celui-ci est **GRATUIT** !",
                 inline=False
             )
         
@@ -698,7 +698,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         
         if users_data[user_id]["pieces"] < config["price"]:
             await interaction.response.send_message(
-                f"❌ Tu n'as pas assez de pièces ! Il te faut {config['price']} pièces.",
+                f"❌ Vous n'avez pas assez de pièces ! Il vous faut {config['price']} pièces.",
                 ephemeral=True
             )
             return
@@ -735,7 +735,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
             title=f"🎁 {config['name']}",
             description=(
                 f"Prix : **{config['price']} pièces**\n"
-                "Clique sur le bouton pour ouvrir ta caisse !"
+                "Clique sur le bouton pour ouvrir votre caisse !"
             ),
             color=discord.Color.blue()
         )
@@ -779,7 +779,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         if user_id_str in boxes_data:
             pity = boxes_data[user_id_str].get("pity", 0)
             embed.add_field(
-                name="🍀 Ton Pity System",
+                name="🍀 Votre Pity System",
                 value=f"{pity}/10 caisses sans item (item garanti à 10)",
                 inline=False
             )
@@ -788,7 +788,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
     
     # ========== MISSIONS ==========
     
-    @bot.tree.command(name="missions", description="Voir tes missions quotidiennes et hebdomadaires")
+    @bot.tree.command(name="missions", description="Voir vos missions quotidiennes et hebdomadaires")
     async def missions_cmd(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
         
@@ -832,7 +832,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         
         embed.add_field(name="📅 Hebdomadaires (reset lundi)", value=weekly_text, inline=False)
         
-        embed.set_footer(text="Utilise /claim_mission pour récupérer tes récompenses !")
+        embed.set_footer(text="Utilise /claim_mission pour récupérer vos récompenses !")
         
         await interaction.response.send_message(embed=embed)
     
@@ -859,7 +859,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         claimed_list = f"{type}_claimed"
         
         if mission_id in missions_data[user_id].get(claimed_list, []):
-            await interaction.response.send_message("❌ Tu as déjà récupéré cette récompense !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous avez déjà récupéré cette récompense !", ephemeral=True)
             return
         
         if progress < mission["target"]:

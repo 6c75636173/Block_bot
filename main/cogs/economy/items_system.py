@@ -156,7 +156,7 @@ async def market_sell_core(interaction: discord.Interaction, item: str, prix: in
     owned = count_item(items_inventory, uid, item)
     if owned < quantite:
         await interaction.response.send_message(
-            f"❌ Tu ne possèdes que **{owned}x {item}** (tu essaies d'en vendre {quantite}).",
+            f"❌ Vous ne possèdes que **{owned}x {item}** (Vous êtessaies d'en vendre {quantite}).",
             ephemeral=True)
         return
     
@@ -166,13 +166,13 @@ async def market_sell_core(interaction: discord.Interaction, item: str, prix: in
     
     if item not in unique_items and len(unique_items) >= 3:
         await interaction.response.send_message(
-            f"❌ Tu as déjà **3 items différents** en vente ! Annule d'abord une annonce avec `/marche annuler` pour en ajouter une nouvelle.",
+            f"❌ Vous avez déjà **3 items différents** en vente ! Annule d'abord une annonce avec `/marche annuler` pour en ajouter une nouvelle.",
             ephemeral=True)
         return
     
     if any(l["seller_id"] == uid and l["item"] == item for l in market_data["listings"]):
         await interaction.response.send_message(
-            f"❌ Tu as déjà **{item}** en vente ! Annule d'abord avec `/marche annuler` (ou le bouton ❌ du menu marché) si tu veux changer le prix ou la quantité.",
+            f"❌ Vous avez déjà **{item}** en vente ! Annule d'abord avec `/marche annuler` (ou le bouton ❌ du menu marché) si Vous voulez changer le prix ou la quantité.",
             ephemeral=True)
         return
     for _ in range(quantite):
@@ -220,7 +220,7 @@ async def market_purchase_core(interaction: discord.Interaction, listing_id: int
         await interaction.response.send_message("❌ Annonce introuvable.", ephemeral=True)
         return
     if listing["seller_id"] == uid:
-        await interaction.response.send_message("❌ Tu ne peux pas acheter ton propre item !", ephemeral=True)
+        await interaction.response.send_message("❌ Vous ne pouvez pas acheter votre propre item !", ephemeral=True)
         return
     if quantite < 1:
         await interaction.response.send_message("❌ La quantité doit être d'au moins 1.", ephemeral=True)
@@ -233,7 +233,7 @@ async def market_purchase_core(interaction: discord.Interaction, listing_id: int
     total_price = listing["price"] * quantite
     if users_data_ref[uid]["pieces"] < total_price:
         await interaction.response.send_message(
-            f"❌ Pas assez de pièces ! (Tu as {users_data_ref[uid]['pieces']}, il faut {total_price})", ephemeral=True)
+            f"❌ Pas assez de pièces ! (Vous avez {users_data_ref[uid]['pieces']}, il faut {total_price})", ephemeral=True)
         return
     users_data_ref[uid]["pieces"] -= total_price
     net = int(total_price * 0.95)
@@ -252,7 +252,7 @@ async def market_purchase_core(interaction: discord.Interaction, listing_id: int
 
     embed = discord.Embed(
         title="✅ Achat réussi !",
-        description=f"Tu as acheté **{quantite}x {listing['item']}** pour **{total_price} pièces** !",
+        description=f"Vous avez acheté **{quantite}x {listing['item']}** pour **{total_price} pièces** !",
         color=discord.Color.green())
     embed.add_field(name="💰 Solde restant", value=f"{users_data_ref[uid]['pieces']} pièces", inline=True)
     embed.add_field(name="ℹ️ Taxe marché",   value="5% prélevé sur la vente",           inline=True)
@@ -261,7 +261,7 @@ async def market_purchase_core(interaction: discord.Interaction, listing_id: int
         seller = await interaction.guild.fetch_member(int(sid))
         if seller:
             notif = discord.Embed(
-                title="💰 Ton item a été vendu !",
+                title="💰 Votre item a été vendu !",
                 description=f"**{quantite}x {listing['item']}** vendu pour **{net} pièces** (après taxe 5%).",
                 color=discord.Color.gold())
             await seller.send(embed=notif)
@@ -282,7 +282,7 @@ async def market_cancel_core(interaction: discord.Interaction, listing_id: int):
         add_item(items_inventory, uid, listing["item"])
     save_items()
     await interaction.response.send_message(
-        f"✅ Annonce retirée ! **{qty}x {listing['item']}** {'sont' if qty > 1 else 'est'} de retour dans ton inventaire.", ephemeral=True)
+        f"✅ Annonce retirée ! **{qty}x {listing['item']}** {'sont' if qty > 1 else 'est'} de retour dans Votre inventaire.", ephemeral=True)
 
 
 # ========== MODALS & VUE DU MENU MARCHÉ (boutons — voir /boutique dans addon_boutique.py) ==========
@@ -317,7 +317,7 @@ class MarketPurchaseModal(discord.ui.Modal, title="Acheter sur le marché"):
 
 
 class MarketCancelModal(discord.ui.Modal, title="Annuler une annonce"):
-    listing_id = discord.ui.TextInput(label="ID de ton annonce", placeholder="ex: 3", required=True, max_length=10)
+    listing_id = discord.ui.TextInput(label="ID de votre annonce", placeholder="ex: 3", required=True, max_length=10)
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
@@ -370,7 +370,7 @@ class ConfirmSellView(discord.ui.View):
     @discord.ui.button(label="✅ Confirmer la vente", style=discord.ButtonStyle.success)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas ton menu !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre menu !", ephemeral=True)
             return
         remove_item(self.items_inventory, self.user_id, self.item)
         self.save_items()
@@ -387,7 +387,7 @@ class ConfirmSellView(discord.ui.View):
     @discord.ui.button(label="❌ Annuler", style=discord.ButtonStyle.danger)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas ton menu !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre menu !", ephemeral=True)
             return
         await interaction.response.edit_message(content="❌ Vente annulée.", embed=None, view=None)
 
@@ -407,7 +407,7 @@ class AcceptOfferView(discord.ui.View):
     @discord.ui.button(label="✅ Accepter", style=discord.ButtonStyle.success)
     async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.buyer_id:
-            await interaction.response.send_message("❌ Cette offre n'est pas pour toi !", ephemeral=True)
+            await interaction.response.send_message("❌ Cette offre n'est pas pour vous !", ephemeral=True)
             return
         if self.users_data.get(self.buyer_id, {}).get("pièces", 0) < self.price:
             await interaction.response.send_message("❌ Plus assez de pièces !", ephemeral=True)
@@ -431,7 +431,7 @@ class AcceptOfferView(discord.ui.View):
     @discord.ui.button(label="❌ Refuser", style=discord.ButtonStyle.danger)
     async def refuse(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.buyer_id:
-            await interaction.response.send_message("❌ Cette offre n'est pas pour toi !", ephemeral=True)
+            await interaction.response.send_message("❌ Cette offre n'est pas pour vous !", ephemeral=True)
             return
         await interaction.response.edit_message(content="❌ Offre refusée.", embed=None, view=None)
 
@@ -451,7 +451,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
         uid = str(interaction.user.id)
         if not has_item(items_inventory, uid, item):
             await interaction.response.send_message(
-                f"❌ Tu ne possèdes pas **{item}** !\nUtilise `/inventaire` pour voir tes items.", ephemeral=True)
+                f"❌ Vous ne possèdes pas **{item}** !\nUtilise `/inventaire` pour voir vos items.", ephemeral=True)
             return
         info = SPECIAL_ITEMS.get(item)
         if not info:
@@ -463,7 +463,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
                               description=f"**{item}**\n{info['description']}",
                               color=discord.Color.orange())
         embed.add_field(name="💵 Prix de vente", value=f"**{sell_price} pièces** (80% valeur)", inline=True)
-        embed.add_field(name="💰 Ton solde",     value=f"{users_data[uid]['pieces']} pièces",    inline=True)
+        embed.add_field(name="💰 Votre solde",     value=f"{users_data[uid]['pieces']} pièces",    inline=True)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     # ── /item_fuse ──────────────────────────────────────────
@@ -495,7 +495,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
             else:
                 missing.append(ing)
         if missing:
-            await interaction.response.send_message(f"❌ Il te manque : **{', '.join(missing)}**", ephemeral=True)
+            await interaction.response.send_message(f"❌ Il vous manque : **{', '.join(missing)}**", ephemeral=True)
             return
         for ing in CRAFT_RECIPES[recipe_result]["ingredients"]:
             remove_item(items_inventory, uid, ing)
@@ -521,12 +521,12 @@ async def setup_items_system(bot, users_data, save_users_callback):
         uid = str(interaction.user.id)
         if not has_item(items_inventory, uid, item):
             await interaction.response.send_message(
-                f"❌ Tu ne possèdes pas **{item}** !", ephemeral=True)
+                f"❌ Vous ne possèdes pas **{item}** !", ephemeral=True)
             return
         if item not in ITEM_BUFFS:
             await interaction.response.send_message(
                 f"❌ **{item}** n'a pas de bonus activable.\n"
-                f"💡 Tu peux le vendre (`/objet_vendre`) ou le fusionner (`/objet_fusionner`).", ephemeral=True)
+                f"💡 Vous pouvez le vendre (`/objet_vendre`) ou le fusionner (`/objet_fusionner`).", ephemeral=True)
             return
         buff_info = ITEM_BUFFS[item]
         remove_item(items_inventory, uid, item)
@@ -551,7 +551,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
         await interaction.response.send_message(embed=embed)
 
     # ── /buffs ──────────────────────────────────────────────
-    @bot.tree.command(name="bonus", description="Voir tes bonus actifs")
+    @bot.tree.command(name="bonus", description="Voir vos bonus actifs")
     async def buffs_cmd(interaction: discord.Interaction):
         uid = str(interaction.user.id)
         clean_expired_buffs(buffs_data, uid)
@@ -592,8 +592,8 @@ async def setup_items_system(bot, users_data, save_users_callback):
         else:
             await interaction.response.send_message(embed=embed)
 
-    @marche_group.command(name="annuler", description="Retirer ton item du marché")
-    @app_commands.describe(listing_id="ID de ton annonce")
+    @marche_group.command(name="annuler", description="Retirer Votre item du marché")
+    @app_commands.describe(listing_id="ID de votre annonce")
     async def market_cancel(interaction: discord.Interaction, listing_id: int):
         await market_cancel_core(interaction, listing_id)
 

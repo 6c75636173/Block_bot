@@ -30,7 +30,7 @@ async def setup_moderation(bot):
 
         await interaction.response.send_message(embed=embed)
         try:
-            await membre.send(f"⚠️ Tu as reçu un avertissement sur **{interaction.guild.name}**\n**Raison :** {raison}")
+            await membre.send(f"⚠️ Vous avez reçu un avertissement sur **{interaction.guild.name}**\n**Raison :** {raison}")
         except:
             pass
 
@@ -89,10 +89,10 @@ async def setup_moderation(bot):
     @app_commands.default_permissions(kick_members=True)
     async def kick(interaction: discord.Interaction, membre: discord.Member, raison: str = "Aucune raison"):
         if membre.top_role >= interaction.user.top_role:
-            await interaction.response.send_message("❌ Tu ne peux pas expulser ce membre !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas expulser ce membre !", ephemeral=True)
             return
         try:
-            await membre.send(f"👢 Tu as été expulsé de **{interaction.guild.name}**\n**Raison :** {raison}")
+            await membre.send(f"👢 Vous avez été expulsé de **{interaction.guild.name}**\n**Raison :** {raison}")
         except:
             pass
         await membre.kick(reason=raison)
@@ -107,10 +107,10 @@ async def setup_moderation(bot):
     @app_commands.default_permissions(ban_members=True)
     async def ban(interaction: discord.Interaction, membre: discord.Member, raison: str = "Aucune raison"):
         if membre.top_role >= interaction.user.top_role:
-            await interaction.response.send_message("❌ Tu ne peux pas bannir ce membre !", ephemeral=True)
+            await interaction.response.send_message("❌ Vous ne pouvez pas bannir ce membre !", ephemeral=True)
             return
         try:
-            await membre.send(f"🔨 Tu as été banni de **{interaction.guild.name}**\n**Raison :** {raison}")
+            await membre.send(f"🔨 Vous avez été banni de **{interaction.guild.name}**\n**Raison :** {raison}")
         except:
             pass
         await membre.ban(reason=raison)

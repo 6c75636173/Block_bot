@@ -143,7 +143,7 @@ class SlotsView(discord.ui.View):
     @discord.ui.button(label="🎰 SPIN", style=discord.ButtonStyle.success, custom_id="spin")
     async def spin_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas ta machine !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre machine !", ephemeral=True)
             return
         
         if self.spinning:
@@ -268,7 +268,7 @@ class SlotsView(discord.ui.View):
             )
             embed.add_field(
                 name="😮 Si proche !",
-                value=f"Il te manquait juste un **{near_symbol}** pour le jackpot !\nRetente ta chance !",
+                value=f"Il vous manquait juste un **{near_symbol}** pour le jackpot !\nRetente votre chance !",
                 inline=False
             )
         
@@ -323,7 +323,7 @@ async def setup_slots_and_time(bot, users_data, save_users_callback):
             json.dump(slots_data, f, indent=4)
     
     @bot.tree.command(name="machine_a_sous", description="Jouer à la machine à sous (avec jackpot progressif)")
-    @app_commands.describe(mise="Montant de ta mise")
+    @app_commands.describe(mise="Montant de votre mise")
     async def slots_cmd(interaction: discord.Interaction, mise: int):
         user_id = str(interaction.user.id)
         
@@ -346,7 +346,7 @@ async def setup_slots_and_time(bot, users_data, save_users_callback):
         
         if users_data[user_id]["pieces"] < mise:
             await interaction.response.send_message(
-                f"❌ Tu n'as pas assez de pièces ! (Tu as {users_data[user_id]['pieces']} pièces)",
+                f"❌ Vous n'avez pas assez de pièces ! (Vous avez {users_data[user_id]['pieces']} pièces)",
                 ephemeral=True
             )
             return

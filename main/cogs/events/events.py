@@ -59,7 +59,7 @@ def setup_events(bot):
             if channel:
                 embed = discord.Embed(
                     title=f"👋 Bienvenue {member.display_name} !",
-                    description=f"Tu es le **{member.guild.member_count}ème** membre du serveur !",
+                    description=f"Vous êtes le **{member.guild.member_count}ème** membre du serveur !",
                     color=discord.Color.green()
                 )
                 embed.set_thumbnail(url=member.display_avatar.url)
@@ -108,13 +108,13 @@ def setup_events(bot):
     @bot.tree.error
     async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.MissingPermissions):
-            message = "❌ Tu n'as pas la permission d'utiliser cette commande."
+            message = "❌ Vous n'avez pas la permission d'utiliser cette commande."
         elif isinstance(error, app_commands.BotMissingPermissions):
             message = f"❌ Il me manque une permission pour faire ça : `{', '.join(error.missing_permissions)}`."
         elif isinstance(error, app_commands.CommandOnCooldown):
             message = f"⏰ Cette commande est en cooldown, réessaie dans {error.retry_after:.0f}s."
         elif isinstance(error, app_commands.CheckFailure):
-            message = "❌ Tu ne peux pas utiliser cette commande ici."
+            message = "❌ Vous ne pouvez pas utiliser cette commande ici."
         else:
             message = "❌ Une erreur inattendue est survenue. Les admins ont été notifiés."
             print(f"[ERREUR COMMANDE] /{interaction.command.qualified_name if interaction.command else '?'} — {type(error).__name__}: {error}")

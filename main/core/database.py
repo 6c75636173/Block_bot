@@ -24,7 +24,7 @@ _migrate_coins_to_pieces(users_data)
 
 shop_items = load_data(SHOP_FILE, {
     "Rôle VIP": {"prix": 1000, "description": "Accède au salon VIP", "type": "role"},
-    "Changement de pseudo": {"prix": 500, "description": "Change ton pseudo une fois", "type": "service"},
+    "Changement de pseudo": {"prix": 500, "description": "Change votre pseudo une fois", "type": "service"},
     "Badge Légende": {"prix": 2000, "description": "Un badge exclusif", "type": "badge"}
 })
 save_data(SHOP_FILE, shop_items)

@@ -638,7 +638,7 @@ async def setup_logs_commands(bot):
         )
         embed.add_field(
             name="💡 Prochaine étape",
-            value="Utilise `/journaux evenements` pour activer/désactiver les événements que tu veux logger",
+            value="Utilise `/journaux evenements` pour activer/désactiver les événements que Vous voulez logger",
             inline=False
         )
         

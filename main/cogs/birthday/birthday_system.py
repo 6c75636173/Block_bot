@@ -62,8 +62,8 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
     # ========== /anniversaire definir ==========
 
-    @birthday_group.command(name="definir", description="Enregistre ton anniversaire")
-    @app_commands.describe(jour="Jour de ton anniversaire (1-31)", mois="Mois de ton anniversaire (1-12)")
+    @birthday_group.command(name="definir", description="Enregistre Votre anniversaire")
+    @app_commands.describe(jour="Jour de Votre anniversaire (1-31)", mois="Mois de Votre anniversaire (1-12)")
     async def birthday_set(interaction: discord.Interaction, jour: int, mois: int):
         user_id = str(interaction.user.id)
 
@@ -98,9 +98,9 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
         )
 
         if already_set:
-            embed.description = "Ton anniversaire a été **mis à jour** !"
+            embed.description = "Votre anniversaire a été **mis à jour** !"
         else:
-            embed.description = "Ton anniversaire a été **enregistré** !"
+            embed.description = "Votre anniversaire a été **enregistré** !"
 
         embed.add_field(
             name="📅 Date",
@@ -113,19 +113,19 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
             inline=True
         )
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.set_footer(text="Utilise /anniversaire supprimer pour supprimer ton anniversaire")
+        embed.set_footer(text="Utilise /anniversaire supprimer pour supprimer Votre anniversaire")
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ========== /anniversaire supprimer ==========
 
-    @birthday_group.command(name="supprimer", description="Supprime ton anniversaire enregistré")
+    @birthday_group.command(name="supprimer", description="Supprime Votre anniversaire enregistré")
     async def birthday_remove(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
 
         if user_id not in birthday_data.get("birthdays", {}):
             await interaction.response.send_message(
-                "❌ Tu n'as pas d'anniversaire enregistré !",
+                "❌ Vous n'avez pas d'anniversaire enregistré !",
                 ephemeral=True
             )
             return
@@ -135,23 +135,23 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
         embed = discord.Embed(
             title="🗑️ Anniversaire supprimé",
-            description="Ton anniversaire a été retiré de la base de données.",
+            description="Votre anniversaire a été retiré de la base de données.",
             color=discord.Color.red()
         )
-        embed.set_footer(text="Tu peux en enregistrer un nouveau avec /anniversaire definir")
+        embed.set_footer(text="Vous pouvez en enregistrer un nouveau avec /anniversaire definir")
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ========== /anniversaire voir ==========
 
     @birthday_group.command(name="voir", description="Voir l'anniversaire d'un membre")
-    @app_commands.describe(membre="Le membre dont tu veux voir l'anniversaire")
+    @app_commands.describe(membre="Le membre dont Vous voulez voir l'anniversaire")
     async def birthday_check(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
         user_id = str(target.id)
 
         if user_id not in birthday_data.get("birthdays", {}):
-            msg = "Tu n'as pas enregistré ton anniversaire !" if not membre else f"{target.display_name} n'a pas enregistré son anniversaire !"
+            msg = "Vous n'avez pas enregistré Votre anniversaire !" if not membre else f"{target.display_name} n'a pas enregistré son anniversaire !"
             await interaction.response.send_message(f"❌ {msg}", ephemeral=True)
             return
 
@@ -235,7 +235,7 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
                 inline=False
             )
 
-        embed.set_footer(text="Enregistre le tien avec /anniversaire definir !")
+        embed.set_footer(text="Enregistre le vôtre avec /anniversaire definir !")
 
         await interaction.followup.send(embed=embed)
 

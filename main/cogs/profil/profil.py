@@ -8,7 +8,7 @@ import business_system
 
 async def setup_profil(bot):
 
-    @bot.tree.command(name="profil", description="Affiche ton profil complet (niveau, XP, pièces, streak, défis...)")
+    @bot.tree.command(name="profil", description="Affiche votre profil complet (niveau, XP, pièces, streak, défis...)")
     async def rank(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
         user_data = core.get_user_data(target.id)
