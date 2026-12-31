@@ -13,7 +13,7 @@ async def setup_fun(bot):
     @app_commands.describe(membre="La personne à câliner")
     async def hug(interaction: discord.Interaction, membre: discord.Member):
         if membre.id == interaction.user.id:
-            await interaction.response.send_message("🤗 Vous vous fais un auto-câlin... Mignon !")
+            await interaction.response.send_message("🤗 Vous vous faites un auto-câlin... Mignon !")
             return
     
         messages = [

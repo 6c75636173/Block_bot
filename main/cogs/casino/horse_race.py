@@ -21,7 +21,7 @@ async def setup_horse_race(bot, users_data, save_users_callback):
     @bot.tree.command(name="course", description="Course de chevaux — Parie sur un cheval !")
     @app_commands.describe(
         cheval="Choisis votre cheval",
-        mise="Combien Vous paries (10-1000 pièces)"
+        mise="Combien vous pariez (10-1000 pièces)"
     )
     @app_commands.choices(cheval=[
         app_commands.Choice(name="🐎 Thunder (vitesse 1-3)", value="🐎"),

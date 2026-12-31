@@ -2,8 +2,7 @@
 
 > Toutes les commandes ci-dessous ont été extraites **directement du bot en exécution**
 > (`bot.tree.get_commands()`), pas recopiées à la main — donc garanties synchrones avec le code.
-> 54 commandes top-level, regroupées en sous-commandes
-> là où ça avait du sens. La monnaie du bot s'appelle **pièces**.
+> 54 commandes au premier niveau, 79 en comptant les sous-commandes. La monnaie du bot s'appelle **pièces**.
 >
 > Pour l'architecture du code, la configuration technique et l'historique des correctifs,
 > voir `DOCUMENTATION.md`.
@@ -75,7 +74,7 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 |---|---|
 | `/pile_ou_face [mise] [pile/face]` | Pile ou face — 50/50, gain x2 (mise min. 10) |
 | `/blackjack [mise]` | Blackjack contre le bot (mise min. 50, x2.5 si blackjack naturel) |
-| `/roulette [mise]` | Roulette russe — 1 chance sur 5 de mourir, pot x2 par round (mise max 100) |
+| `/roulette [mise]` | Roulette russe — 1 chance sur 5 de perdre la mise, x5 si vous survivez (mise 10 à 100) |
 | `/roulette_sovietique [mise]` | 5 chances sur 6 de mourir, x2.5 si survie (mise max 1000) |
 | `/machine_a_sous [mise]` | Machine à sous avec jackpot progressif (cooldown 10s après la fin du spin) |
 | `/des [nombre] [faces]` | Lancer des dés (1-10 dés, 4/6/8/12/20 faces) |
@@ -101,14 +100,8 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 | `/fun calin [@membre]` | Câlin |
 | `/fun clasher [@membre]` | Insulte gentiment quelqu'un |
 | `/fun boule_magique [question]` | Boule magique |
-| `/fun pp [@membre]` | Mesure le pp (déterministe par ID) |
 | `/fun paff [@membre]` | Mesure le paff (déterministe par ID) |
 | `/fun duel [@membre] [mise]` | Duel pierre-papier-ciseaux avec mise (min. 10 pièces) |
-
-**Hors groupe :**
-
-| Commande | Description |
-|---|---|
 
 ---
 
@@ -149,11 +142,11 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 
 | Entreprise | Prix | Revenu niveau 1 | Niveau max |
 |---|---|---|---|
-| 🍕 Pizzeria | 5 000 pièces | 50 pièces/h | 10 |
-| 🎰 Mini Casino | 15 000 pièces | 150 pièces/h | 10 |
-| 🎵 Boîte de Nuit | 25 000 pièces | 250 pièces/h | 10 |
-| 💻 Ferme Crypto | 50 000 pièces | 400 pièces/h | 10 |
-| 🏰 Empire Commercial | 100 000 pièces | 800 pièces/h | 10 |
+| 🍕 Pizzeria | 5 000 pièces | 60 pièces/h | 10 |
+| 🎰 Mini Casino | 15 000 pièces | 187 pièces/h | 10 |
+| 🎵 Boîte de Nuit | 25 000 pièces | 325 pièces/h | 10 |
+| 💻 Ferme Crypto | 50 000 pièces | 540 pièces/h | 10 |
+| 🏰 Empire Commercial | 100 000 pièces | 1 120 pièces/h | 10 |
 
 > La vente d'une entreprise rembourse 50% de l'investissement total.
 > Classement disponible via `/leaderboard business`.
@@ -213,16 +206,9 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 
 ## 🏪 Marché entre joueurs
 
-**Commande directe :**
-
-| Commande | Description |
-|---|---|
-| `/marche` | Voir tous les items en vente sur le marché |
-
-**Sous-commandes du groupe `/marche` :**
-
 | Sous-commande | Description |
 |---|---|
+| `/marche voir` | Voir tous les items en vente sur le marché |
 | `/marche vendre [item] [prix] [quantite]` | Mettre en vente (prix par unité, autocomplétion, quantité par défaut : 1) |
 | `/marche acheter [listing_id] [quantite]` | Acheter (total ou partiel) |
 | `/marche annuler [listing_id]` | Retirer son annonce (rend toute la quantité restante) |
@@ -363,4 +349,4 @@ pas). Quand plus personne ne l'a, le rôle est supprimé du serveur.
 
 ---
 
-*Doc régénérée directement depuis `bot.tree.get_commands()` — plus jamais désynchronisée à la main.*
+*Liste comparée aux commandes réellement chargées par le bot le 31/12/2026.*

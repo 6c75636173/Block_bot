@@ -62,8 +62,8 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
     # ========== /anniversaire definir ==========
 
-    @birthday_group.command(name="definir", description="Enregistre Votre anniversaire")
-    @app_commands.describe(jour="Jour de Votre anniversaire (1-31)", mois="Mois de Votre anniversaire (1-12)")
+    @birthday_group.command(name="definir", description="Enregistre votre anniversaire")
+    @app_commands.describe(jour="Jour de votre anniversaire (1-31)", mois="Mois de votre anniversaire (1-12)")
     async def birthday_set(interaction: discord.Interaction, jour: int, mois: int):
         user_id = str(interaction.user.id)
 
@@ -113,13 +113,13 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
             inline=True
         )
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.set_footer(text="Utilise /anniversaire supprimer pour supprimer Votre anniversaire")
+        embed.set_footer(text="Utilise /anniversaire supprimer pour supprimer votre anniversaire")
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ========== /anniversaire supprimer ==========
 
-    @birthday_group.command(name="supprimer", description="Supprime Votre anniversaire enregistré")
+    @birthday_group.command(name="supprimer", description="Supprime votre anniversaire enregistré")
     async def birthday_remove(interaction: discord.Interaction):
         user_id = str(interaction.user.id)
 
@@ -145,13 +145,13 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
     # ========== /anniversaire voir ==========
 
     @birthday_group.command(name="voir", description="Voir l'anniversaire d'un membre")
-    @app_commands.describe(membre="Le membre dont Vous voulez voir l'anniversaire")
+    @app_commands.describe(membre="Le membre dont vous voulez voir l'anniversaire")
     async def birthday_check(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
         user_id = str(target.id)
 
         if user_id not in birthday_data.get("birthdays", {}):
-            msg = "Vous n'avez pas enregistré Votre anniversaire !" if not membre else f"{target.display_name} n'a pas enregistré son anniversaire !"
+            msg = "Vous n'avez pas enregistré votre anniversaire !" if not membre else f"{target.display_name} n'a pas enregistré son anniversaire !"
             await interaction.response.send_message(f"❌ {msg}", ephemeral=True)
             return
 

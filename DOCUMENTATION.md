@@ -1,33 +1,20 @@
-# 📖 Documentation technique — Bot Ulysse
+# 📖 Documentation technique — Block_bot
 
-> Pour la liste de toutes les commandes, voir `COMMANDES.md`. Ce fichier couvre
-> l'architecture du code, la configuration, le fonctionnement interne, et l'historique
-> des correctifs.
-
----
-
-## 🚀 Démarrage
-
-1. Copie `.env.example` en `.env` et colle votre token Discord :
-   ```
-   DISCORD_TOKEN=ton_token_ici
-   ```
-2. `pip install -r requirements.txt`
-3. `python main/Ulysse.py`
-
-Le bot refuse de démarrer si `DISCORD_TOKEN` est absent du `.env`.
+> Pour découvrir et installer le bot, voir [`README.md`](README.md). Pour la liste de toutes les
+> commandes, voir [`COMMANDES.md`](COMMANDES.md). Ce fichier couvre l'architecture du code, la
+> configuration, le fonctionnement interne et l'historique des correctifs.
 
 ---
 
 ## 🏗️ Architecture du code
 
 Depuis la réorganisation du 20/08/2026, le code est en arborescence par dossiers façon
-`cogs/` : `main/Ulysse.py` ne contient plus aucune commande — c'est un pur bootstrap qui
+`cogs/` : `main/block_bot.py` ne contient plus aucune commande — c'est un pur bootstrap qui
 ajoute chaque sous-dossier de `cogs/` au chemin Python, crée le bot, connecte `core/`,
 charge tous les cogs, et lance.
 
 ```
-viez_bot/
+Block_bot/
 ├── bot_data/                   ← Toutes les données JSON (exclu de git, voir .gitignore)
 │   ├── users.json              ← Profils joueurs (XP, pièces, niveau, inventaire)
 │   ├── daily.json              ← Streaks quotidiens par utilisateur
@@ -53,7 +40,8 @@ viez_bot/
 │   ├── temp_roles.json         ← Rôles temporaires achetés en boutique et leur expiration
 │   └── warnings.json           ← Avertissements de modération
 ├── main/
-│   ├── Ulysse.py                ← Bootstrap : ajoute cogs/*/ au path, crée le bot, charge tout, lance
+│   ├── block_bot.py             ← Bootstrap : ajoute cogs/*/ au path, crée le bot, charge tout, lance
+│   ├── clear_commands.py        ← À lancer une seule fois pour effacer d'anciennes commandes (voir plus bas)
 │   │
 │   ├── core/                    ← État partagé, utilisé par tous les cogs
 │   │   ├── __init__.py           ← Ré-exporte config+database+bot (import core fonctionne comme avant)
@@ -70,9 +58,9 @@ viez_bot/
 │   └── cogs/                    ← Un dossier par domaine
 │       ├── profil/profil.py           ← /profil, /leaderboard
 │       ├── economy/
-│       │   ├── boutique.py             ← /boutique, /acheter, /balance, /inventaire
-│       │   ├── economie.py             ← /donner, /pret
-│       │   ├── quotidien.py            ← /quotidien, /defi
+│       │   ├── boutique.py             ← /boutique, /acheter, /inventaire
+│       │   ├── economie.py             ← /donner
+│       │   ├── quotidien.py            ← /quotidien
 │       │   ├── business_system.py      ← /entreprise
 │       │   ├── items_system.py         ← /objet_*, groupe /marche
 │       │   ├── addictive_systems.py    ← tickets, caisses, missions
@@ -80,14 +68,14 @@ viez_bot/
 │       │   └── economy_extensions.py   ← mariage, gang, succès, travailler/crime/braquage, duel
 │       ├── casino/
 │       │   ├── casino.py               ← /pile_ou_face, /des, /roulette, /roulette_sovietique, /blackjack
-│       │   ├── slots_and_time.py       ← /machine_a_sous, /info_machine, /jackpot, /periode
+│       │   ├── slots_and_time.py       ← /machine_a_sous, /periode
 │       │   ├── poker_system.py         ← /poker
 │       │   └── horse_race.py           ← /course
-│       ├── fun/fun.py                 ← groupe /fun + /rate
+│       ├── fun/fun.py                 ← groupe /fun
 │       ├── paris/paris.py             ← /creer_pari, /parier, /fermer_pari, /paris
 │       ├── admin/admin.py             ← /admin (panneau à boutons complet)
 │       ├── moderation/
-│       │   ├── moderation.py           ← /avertir, /expulser, /bannir, /isoler, /nettoyer...
+│       │   ├── moderation.py           ← /avertir, /expulser, /bannir, /nettoyer...
 │       │   └── jail_system.py          ← /emprisonner, /emprisonner_temporaire, /liberer
 │       ├── verification/verification_system.py  ← groupe /verification
 │       ├── logs/logs_system.py        ← groupe /journaux + événements de logs
@@ -95,6 +83,7 @@ viez_bot/
 │       └── events/events.py           ← on_ready, on_member_join, on_message, gestion d'erreur globale
 │
 ├── .env                        ← Contient DISCORD_TOKEN (jamais commité)
+├── README.md                   ← Présentation et installation
 ├── COMMANDES.md                ← Liste complète de toutes les commandes
 └── DOCUMENTATION.md            ← Ce fichier
 ```
@@ -103,7 +92,7 @@ viez_bot/
 
 Les fichiers dans `cogs/*/` s'importent entre eux de façon "plate" (`import core`,
 `import items_system`, `from utils import ...`) exactement comme avant la mise en
-dossiers — **aucun import interne n'a eu besoin d'être réécrit**. `Ulysse.py` ajoute
+dossiers — **aucun import interne n'a eu besoin d'être réécrit**. `block_bot.py` ajoute
 chaque sous-dossier de `cogs/` au chemin de recherche Python (`sys.path`) au tout début,
 avant d'importer quoi que ce soit ; Python trouve donc chaque fichier peu importe dans
 quel sous-dossier il se trouve. C'est un choix volontairement simple plutôt que des
@@ -113,7 +102,7 @@ de modifier chaque fichier déplacé.
 ### Le pattern `setup_xxx(bot, ...)`
 
 Chaque cog expose une fonction `async def setup_xxx(bot, ...)` appelée depuis
-`Ulysse.py::setup_hook()`. Cette fonction attache ses commandes à `bot.tree` directement
+`block_bot.py::setup_hook()`. Cette fonction attache ses commandes à `bot.tree` directement
 — pas de système de Cogs discord.py (classes `commands.Cog`) : un choix volontaire pour
 rester simple et cohérent avec le style déjà en place, plutôt qu'une réécriture complète
 en classes.
@@ -126,7 +115,7 @@ utilisateur (`core.users_data`), la boutique (`core.shop_items`), les fonctions
 quotidiens — réparti en 3 fichiers (`config.py`, `database.py`, `bot.py`) mais ré-exporté
 intégralement par `core/__init__.py`, donc `import core` puis `core.xxx` fonctionne
 exactement comme avec l'ancien `core.py` monolithique (avant la mise en dossiers). `core.bot` est rempli une seule
-fois par `Ulysse.py` via `core.init_bot(bot)` au démarrage.
+fois par `block_bot.py` via `core.init_bot(bot)` au démarrage.
 
 Les modules préexistants (`business_system.py`, `economy_extensions.py`, etc.) reçoivent
 `core.users_data` en paramètre plutôt que de l'importer directement — c'est le même
@@ -153,7 +142,7 @@ bot pour convertir les anciens fichiers `users.json` (clé `coins` → `pieces`)
 de données — un message `🔄 Migration : N profil(s) converti(s)` s'affiche dans la console
 si c'est le cas.
 
-Le nombre de commandes top-level est passé de **97 à 64** en regroupant les familles de
+Le nombre de commandes top-level est passé de **97 à 54** en regroupant les familles de
 commandes liées sous un même préfixe (`/admin`, `/verification`, `/gang`, `/marche`,
 `/journaux`, `/fun`) et en fusionnant les doublons (`/profil` = ex-`/rank`+`/stats`,
 `/quotidien` = ex-`/daily`+`/streak`). Modération, Prison, Paris et Casino ont été
@@ -184,7 +173,7 @@ fonctions réutilisables (`do_argent_ajouter`, `do_xp_ajouter`, etc. dans
 | `/crime` | 30 minutes | `cooldowns.json` ✅ persisté |
 | `/braquage` | 2 heures | `cooldowns.json` ✅ persisté |
 | `/course` | 2 minutes | `cooldowns.json` ✅ persisté |
-| `/machine_a_sous` | 5 secondes | `cooldowns.json` ✅ — démarre à la fin du spin, pas à l'appel |
+| `/machine_a_sous` | 10 secondes | `cooldowns.json` ✅ — démarre à la fin du spin, pas à l'appel |
 | `/quotidien` | 24h (reset minuit) | `daily.json` ✅ |
 
 Persistés via `main/utils/helpers.py` (`check_cooldown`/`set_cooldown`) : survivent aux redémarrages.
@@ -194,7 +183,7 @@ Persistés via `main/utils/helpers.py` (`check_cooldown`/`set_cooldown`) : survi
 |---|---|---|
 | Pile ou face | 50% | Gain x2 |
 | Blackjack | Variable | x2.5 si Blackjack naturel |
-| Roulette russe | 80% survie | Pot x2 par round, max 5 rounds |
+| Roulette russe | 80% | x5 la mise si survie, mise de 10 à 100 |
 | Roulette soviétique | 16.7% | x2.5 si survie |
 | Crime | 40% | Multiplicateur selon période |
 | Braquage | 30% | Gains partagés entre l'équipe |
@@ -233,7 +222,7 @@ en a un. Voir `cogs/events/events.py`.
 
 ### Redémarrage et synchronisation des commandes
 Après un redémarrage, les commandes slash peuvent prendre jusqu'à **1 heure** pour se
-synchroniser globalement sur Discord (souvent bien plus rapide en pratique). `Ulysse.py`
+synchroniser globalement sur Discord (souvent bien plus rapide en pratique). `block_bot.py`
 appelle `bot.tree.sync()` à chaque `on_ready()`, ce qui remplace intégralement la liste de
 commandes globales par celle du code actuel — donc les anciens noms disparaissent
 automatiquement avec le temps, sans action supplémentaire.
@@ -243,9 +232,9 @@ automatiquement avec le temps, sans action supplémentaire.
    l'app), le client garde un cache local des commandes.
 2. Si le bot a un jour été synchronisé sur un serveur spécifique (`bot.tree.sync(guild=...)`,
    pour des tests rapides), ces commandes propres au serveur ne sont **pas** effacées par
-   un sync global. Utilise `clear_commands.py` (à la racine de `main/`) une seule fois :
+   un sync global. Utilise `main/clear_commands.py` une seule fois :
    il vide les commandes globales ET celles de chaque serveur où le bot est présent, puis
-   il faut relancer `Ulysse.py` normalement pour resynchroniser proprement. Supprime le
+   il faut relancer `block_bot.py` normalement pour resynchroniser proprement. Supprime le
    script après usage.
 
 Les données persistantes sont toutes dans `bot_data/` et survivent aux redémarrages,
@@ -258,7 +247,7 @@ cooldowns compris.
 ### Passe de nettoyage initiale
 | Problème | Solution appliquée |
 |---|---|
-| Token hardcodé dans `Ulysse.py` | Lu depuis `DISCORD_TOKEN` (`.env`). Le bot refuse de démarrer si absent. |
+| Token hardcodé dans `block_bot.py` | Lu depuis `DISCORD_TOKEN` (`.env`). Le bot refuse de démarrer si absent. |
 | `items_system` importé deux fois | Doublon supprimé. |
 | Cooldowns perdus au redémarrage | Persistés dans `cooldowns.json`. |
 | `SPECIAL_ITEMS` dupliqué dans 2 fichiers | Centralisé dans `utils/helpers.py`. |
@@ -275,7 +264,7 @@ cooldowns compris.
 | Item inventaire décrit en dur une 3ᵉ fois dans `/inventaire` | Source unique désormais (`utils.SPECIAL_ITEMS` + `items_system.items_inventory`). |
 
 ### Regroupement, panneau admin & renommage FR
-- **97 → 64 commandes**, tout en français ; groupes `/admin`, `/verification`, `/gang`,
+- **97 → 54 commandes top-level**, tout en français ; groupes `/admin`, `/verification`, `/gang`,
   `/marche`, `/journaux`, `/fun` ; fusions `/profil`, `/quotidien` ; `coins` → `pieces`
   partout avec migration automatique.
 - `/admin` converti d'un groupe à sous-commandes en **panneau à boutons** (une seule
@@ -288,8 +277,7 @@ cooldowns compris.
 ### Tentative de système multilingue (annulée)
 Un système `/config` + package `i18n/` (français/anglais, un domaine traduit comme preuve
 de concept) a été construit puis retiré à la demande explicite : retour à un bot
-uniquement en français. Le correctif de bug trouvé au passage (le footer de `/pret`
-référençait encore l'ancien nom `/give` au lieu de `/donner`) a été conservé.
+uniquement en français.
 
 ### Réorganisation en dossiers `cogs/`
 - Passage d'une arborescence à plat (26 fichiers `.py` directement dans `main/`) à des
@@ -300,21 +288,21 @@ référençait encore l'ancien nom `/give` au lieu de `/donner`) a été conserv
   ré-exportent tout leur contenu, donc `import core` / `core.xxx` et
   `from utils import xxx` continuent de fonctionner sans qu'aucun fichier existant
   n'ait eu besoin d'être modifié pour ça.
-- `Ulysse.py` ajoute chaque sous-dossier de `cogs/` au chemin Python (`sys.path`) au
+- `block_bot.py` ajoute chaque sous-dossier de `cogs/` au chemin Python (`sys.path`) au
   démarrage, donc les imports "plats" internes à chaque fichier (`import core`,
   `import items_system`...) fonctionnent sans réécriture — seuls les noms de fichiers
   déplacés (ex: `addon_admin.py` → `cogs/admin/admin.py`) et leur import dans
-  `Ulysse.py` ont changé.
+  `block_bot.py` ont changé.
 - `is_admin()`, `ConfirmDangerView` et `ask_confirmation()` (auparavant définis dans
   `addon_admin.py`) ont été généralisés et déplacés dans `utils/permissions.py`,
   réutilisables par n'importe quel autre cog à l'avenir.
 
 ### Refonte architecturale — addons par domaine
-- `Ulysse.py` réduit de **2588 à 97 lignes** : ne contient plus que le bootstrap (création
+- `block_bot.py` réduit de **2588 à 97 lignes** : ne contient plus que le bootstrap (création
   du bot, chargement des addons, lancement).
 - Tout le reste réparti en cogs par domaine sous `cogs/` plus `core/` pour l'état
   partagé (voir la section Architecture plus haut pour le détail complet).
-- `/verification` était coupé en deux (une partie dans `Ulysse.py`, une partie dans
+- `/verification` était coupé en deux (une partie dans `block_bot.py`, une partie dans
   `verification_system.py`) — entièrement consolidé dans `verification_system.py`.
 - Nettoyage des commentaires superflus dans tous les fichiers (ceux qui ne faisaient que
   répéter ce que la ligne suivante fait déjà) — gardés uniquement ceux expliquant une
@@ -326,11 +314,6 @@ référençait encore l'ancien nom `/give` au lieu de `/donner`) a été conserv
   étape, et corrigé par récupération depuis une sauvegarde intermédiaire — depuis, chaque
   extraction est suivie d'un test complet et d'un checkpoint avant de continuer.
 
-**Encore ouvert (décision produit, pas du nettoyage) :**
-
-| Sujet | Pourquoi ce n'est pas fait |
-|---|---|
-
 ### Améliorations v8 — Rééquilibrage et stabilité
 
 | Problème | Solution appliquée |
@@ -338,14 +321,23 @@ référençait encore l'ancien nom `/give` au lieu de `/donner`) a été conserv
 | Défis quotidiens impossibles à completer | Type "commands" jamais incrémenté — changé en "work_count" pour "Travailleur" (tracké dans `/travailler`). |
 | Cooldown slots de 5s insuffisant | Augmenté à 10s pour réduire le spam. |
 | Leaders de gang bloqués | Ajout de `/gang dissoudre` qui retourne la banque au leader et efface le gang. |
-| Marché trop profond | `/marche parcourir` inaccessible directement — `/marche` ajouté comme commande directe. |
+| Marché trop profond | La liste des annonces s'ouvre avec `/marche voir`, ou avec le bouton 🏪 de `/boutique`. |
 | Spam d'items en vente | Limite: max 3 types d'items différents simultanément par vendeur (quantités illimitées pour chacun). |
 | Messages `/gang quitter` dépassés | Mis à jour pour pointer vers `/gang dissoudre`. |
+
+### Correctifs du 31/12/2026
+
+| Problème | Solution appliquée |
+|---|---|
+| `/roulette_sovietique` plantait juste après son premier message | Module `asyncio` jamais importé dans `casino.py` — import ajouté. |
+| Le captcha demandait de taper `/verify`, une commande disparue | Le message indique `/verification verifier [code]`. |
+| Quatre autres messages citaient d'anciens noms (`/work`, `/claim_mission`, `/item_fuse`, `/placebet`) | Remplacés par `/travailler`, `/recuperer_mission`, `/objet_fusionner` et `/parier`. |
+| Fautes laissées par le passage du « tu » au « vous » | Accords et majuscules corrigés. |
+| `main/Ulysse.py`, copie de `block_bot.py` sous l'ancien nom du bot | Supprimé. |
 
 **Encore ouvert (décision produit, pas du nettoyage) :**
 
 | Sujet | Pourquoi ce n'est pas fait |
 |---|---|
-| `/defi` et `/missions` sont deux systèmes de défis/objectifs parallèles | Les fusionner change les récompenses et l'expérience joueur — décision côté produit. |
+| Tickets et caisses sont deux systèmes séparés | Les mécaniques restent distinctes, mais leurs commandes sont regroupées sous `/tickets` et `/caisses`. |
 | Architecture JSON vs SQLite | Le bot self-hosté reste en JSON, choix assumé pour la simplicité de déploiement. Une architecture SQLite + API + dashboard web a été envisagée à un moment mais n'a jamais été branchée sur ce déploiement — si des traces de cette idée existent encore quelque part, elles sont obsolètes. |
-| Fusion tickets/caisses | Deux mécaniques "pièces → item random" proches, mais gardées séparées à la demande explicite. |

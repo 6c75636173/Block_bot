@@ -156,7 +156,7 @@ async def market_sell_core(interaction: discord.Interaction, item: str, prix: in
     owned = count_item(items_inventory, uid, item)
     if owned < quantite:
         await interaction.response.send_message(
-            f"❌ Vous ne possèdes que **{owned}x {item}** (Vous êtessaies d'en vendre {quantite}).",
+            f"❌ Vous ne possédez que **{owned}x {item}** (vous essayez d'en vendre {quantite}).",
             ephemeral=True)
         return
     
@@ -172,7 +172,7 @@ async def market_sell_core(interaction: discord.Interaction, item: str, prix: in
     
     if any(l["seller_id"] == uid and l["item"] == item for l in market_data["listings"]):
         await interaction.response.send_message(
-            f"❌ Vous avez déjà **{item}** en vente ! Annule d'abord avec `/marche annuler` (ou le bouton ❌ du menu marché) si Vous voulez changer le prix ou la quantité.",
+            f"❌ Vous avez déjà **{item}** en vente ! Annule d'abord avec `/marche annuler` (ou le bouton ❌ du menu marché) si vous voulez changer le prix ou la quantité.",
             ephemeral=True)
         return
     for _ in range(quantite):
@@ -282,7 +282,7 @@ async def market_cancel_core(interaction: discord.Interaction, listing_id: int):
         add_item(items_inventory, uid, listing["item"])
     save_items()
     await interaction.response.send_message(
-        f"✅ Annonce retirée ! **{qty}x {listing['item']}** {'sont' if qty > 1 else 'est'} de retour dans Votre inventaire.", ephemeral=True)
+        f"✅ Annonce retirée ! **{qty}x {listing['item']}** {'sont' if qty > 1 else 'est'} de retour dans votre inventaire.", ephemeral=True)
 
 
 # ========== MODALS & VUE DU MENU MARCHÉ (boutons — voir /boutique dans addon_boutique.py) ==========
@@ -451,7 +451,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
         uid = str(interaction.user.id)
         if not has_item(items_inventory, uid, item):
             await interaction.response.send_message(
-                f"❌ Vous ne possèdes pas **{item}** !\nUtilise `/inventaire` pour voir vos items.", ephemeral=True)
+                f"❌ Vous ne possédez pas **{item}** !\nUtilise `/inventaire` pour voir vos items.", ephemeral=True)
             return
         info = SPECIAL_ITEMS.get(item)
         if not info:
@@ -521,7 +521,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
         uid = str(interaction.user.id)
         if not has_item(items_inventory, uid, item):
             await interaction.response.send_message(
-                f"❌ Vous ne possèdes pas **{item}** !", ephemeral=True)
+                f"❌ Vous ne possédez pas **{item}** !", ephemeral=True)
             return
         if item not in ITEM_BUFFS:
             await interaction.response.send_message(
@@ -592,7 +592,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
         else:
             await interaction.response.send_message(embed=embed)
 
-    @marche_group.command(name="annuler", description="Retirer Votre item du marché")
+    @marche_group.command(name="annuler", description="Retirer votre item du marché")
     @app_commands.describe(listing_id="ID de votre annonce")
     async def market_cancel(interaction: discord.Interaction, listing_id: int):
         await market_cancel_core(interaction, listing_id)
@@ -604,7 +604,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
         user_items = get_user_items(items_inventory, uid)
         embed = discord.Embed(
             title="🔨 Recettes de craft",
-            description="Utilise `/item_fuse [item1] [item2]` pour fusionner !",
+            description="Utilise `/objet_fusionner [item1] [item2]` pour fusionner !",
             color=discord.Color.gold())
         for result, recipe in CRAFT_RECIPES.items():
             ing1, ing2 = recipe["ingredients"]

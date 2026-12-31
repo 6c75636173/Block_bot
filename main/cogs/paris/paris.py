@@ -35,7 +35,7 @@ async def setup_paris(bot):
         embed.add_field(name="Option 1", value=f"✅ {option1}", inline=True)
         embed.add_field(name="Option 2", value=f"❌ {option2}", inline=True)
         embed.add_field(name="ID du pari", value=f"`{bet_id}`", inline=False)
-        embed.set_footer(text=f"Utilise /placebet {bet_id} [option] [montant] pour parier")
+        embed.set_footer(text=f"Utilise /parier {bet_id} [option] [montant] pour parier")
     
         await interaction.response.send_message(embed=embed)
 

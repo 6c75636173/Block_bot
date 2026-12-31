@@ -87,7 +87,7 @@ async def send_verification_message(channel, member, verification_config):
     embed.set_image(url="attachment://captcha.png")
     embed.add_field(
         name="📝 Comment se vérifier ?",
-        value="Utilise la commande `/verify [code]`\nExemple : `/verify ABC123`",
+        value="Utilise la commande `/verification verifier [code]`\nExemple : `/verification verifier ABC123`",
         inline=False
     )
     embed.add_field(
@@ -387,7 +387,7 @@ class VerificationView(discord.ui.View):
     @discord.ui.button(label="✅ J'ai entré le code", style=discord.ButtonStyle.green, custom_id="check_verification")
     async def check_verification(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas Votre captcha !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre captcha !", ephemeral=True)
             return
         
         await interaction.response.send_message("⏳ Vérification en cours...", ephemeral=True)
@@ -398,7 +398,7 @@ class VerificationView(discord.ui.View):
     @discord.ui.button(label="🔄 Nouveau captcha", style=discord.ButtonStyle.blurple, custom_id="new_captcha")
     async def new_captcha(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas Votre captcha !", ephemeral=True)
+            await interaction.response.send_message("❌ Ce n'est pas votre captcha !", ephemeral=True)
             return
         
         await interaction.response.defer()
@@ -428,7 +428,7 @@ async def send_captcha_to_channel(channel, user, verification_config):
     embed.set_image(url="attachment://captcha.png")
     embed.add_field(
         name="📝 Comment se vérifier ?",
-        value=f"Utilise la commande : `/verify [code]`\nExemple : `/verify ABC123`",
+        value=f"Utilise la commande : `/verification verifier [code]`\nExemple : `/verification verifier ABC123`",
         inline=False
     )
     embed.set_footer(text="⏱️ Ce code expire dans 10 minutes • Sensible à la casse")

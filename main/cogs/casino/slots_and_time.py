@@ -411,7 +411,7 @@ async def setup_slots_and_time(bot, users_data, save_users_callback):
             inline=True
         )
         embed.add_field(
-            name="💼 Travail (/work)",
+            name="💼 Travail (/travailler)",
             value=f"x{bonus['work_bonus']} salaire",
             inline=True
         )

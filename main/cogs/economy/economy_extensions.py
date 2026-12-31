@@ -606,7 +606,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             )
         
         embed.add_field(name="Nouveau solde", value=f"💰 {users_data[user_id]['pieces']} pièces")
-        embed.set_footer(text="Vous pourras retravailler dans 1 heure")
+        embed.set_footer(text="Vous pourrez retravailler dans 1 heure")
         
         await interaction.response.send_message(embed=embed)
     
@@ -903,7 +903,7 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
             return
         
         if objet not in users_data[user_id].get("inventaire", []):
-            await interaction.response.send_message(f"❌ Vous n'avez pas **{objet}** dans Votre inventaire !", ephemeral=True)
+            await interaction.response.send_message(f"❌ Vous n'avez pas **{objet}** dans votre inventaire !", ephemeral=True)
             return
         
         embed = discord.Embed(

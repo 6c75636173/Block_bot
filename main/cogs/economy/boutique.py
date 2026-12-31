@@ -153,7 +153,7 @@ async def setup_boutique(bot):
     async def buy(interaction: discord.Interaction, item: str):
         await execute_shop_purchase(interaction, item)
 
-    @bot.tree.command(name="inventaire", description="Affiche Votre inventaire complet")
+    @bot.tree.command(name="inventaire", description="Affiche votre inventaire complet")
     async def inventory(interaction: discord.Interaction):
         user_data = core.get_user_data(interaction.user.id)
         user_id = str(interaction.user.id)

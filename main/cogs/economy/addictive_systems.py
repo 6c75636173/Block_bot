@@ -832,7 +832,7 @@ async def setup_addictive_systems(bot, users_data, save_users_callback):
         
         embed.add_field(name="📅 Hebdomadaires (reset lundi)", value=weekly_text, inline=False)
         
-        embed.set_footer(text="Utilise /claim_mission pour récupérer vos récompenses !")
+        embed.set_footer(text="Utilise /recuperer_mission pour récupérer vos récompenses !")
         
         await interaction.response.send_message(embed=embed)
     

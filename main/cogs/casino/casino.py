@@ -1,3 +1,5 @@
+import asyncio
+
 import discord
 from discord import app_commands
 import random
@@ -91,7 +93,7 @@ async def setup_casino(bot):
     
         await interaction.response.send_message(embed=embed)
 
-    @bot.tree.command(name="roulette", description="Roulette russe - 1 chance sur 5 de mourir, x5 la mise si Vous survis")
+    @bot.tree.command(name="roulette", description="Roulette russe - 1 chance sur 5 de mourir, x5 la mise si vous survivez")
     @app_commands.describe(mise="Coins à miser (max 100)")
     async def roulette(interaction: discord.Interaction, mise: int):
         user_data = core.get_user_data(interaction.user.id)
@@ -117,7 +119,7 @@ async def setup_casino(bot):
             winnings = mise * 5
             user_data["pieces"] += winnings
             embed = discord.Embed(
-                title="🎉 *CLICK* Vous survis !",
+                title="🎉 *CLICK* Vous survivez !",
                 description=f"Le barillet était vide.\n\nVous gagnez **{winnings} pièces** (x5) !",
                 color=discord.Color.gold()
             )
@@ -137,7 +139,7 @@ async def setup_casino(bot):
 
         embed.add_field(
             name="📜 Règles",
-            value="1 chance sur 5 de perdre toute la mise • x5 la mise si Vous survis",
+            value="1 chance sur 5 de perdre toute la mise • x5 la mise si vous survivez",
             inline=False
         )
 
