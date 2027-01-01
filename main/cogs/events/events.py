@@ -1,8 +1,9 @@
 import discord
 from discord import app_commands
-from datetime import datetime
 
 import core
+import jail_system
+import progression
 import verification_system
 import logs_system
 
@@ -12,9 +13,6 @@ def setup_events(bot):
     @bot.event
     async def on_ready():
         print(f"✅ Bot connecté en tant que {bot.user}")
-        await bot.tree.sync()
-        print("✅ Commandes slash synchronisées")
-
         activity = discord.Activity(type=discord.ActivityType.watching, name="le serveur 👀")
         await bot.change_presence(activity=activity)
 
@@ -22,7 +20,15 @@ def setup_events(bot):
     async def on_member_join(member):
         guild_id = str(member.guild.id)
 
-        if guild_id in core.verification_config:
+        try:
+            en_prison = await jail_system.reprendre_peine(member)
+        except discord.HTTPException as e:
+            en_prison = False
+            print(f"❌ Erreur remise en prison de {member}: {e}")
+
+        if en_prison:
+            pass
+        elif guild_id in core.verification_config:
             config = core.verification_config[guild_id]
 
             if config.get("unverified_role_id"):
@@ -50,7 +56,7 @@ def setup_events(bot):
                         title="👤 Nouveau membre en attente",
                         description=f"{member.mention} ({member})\nCaptcha envoyé",
                         color=discord.Color.orange(),
-                        timestamp=datetime.now()
+                        timestamp=discord.utils.utcnow()
                     )
                     log_embed.set_thumbnail(url=member.display_avatar.url)
                     await log_channel.send(embed=log_embed)
@@ -69,7 +75,7 @@ def setup_events(bot):
             title="📥 Membre rejoint",
             description=f"{member.mention} a rejoint le serveur",
             color=discord.Color.green(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         log_embed.set_thumbnail(url=member.display_avatar.url)
         log_embed.add_field(name="👤 Utilisateur", value=f"{member.name} ({member.id})", inline=False)
@@ -79,29 +85,23 @@ def setup_events(bot):
 
     @bot.event
     async def on_message(message):
-        if message.author.bot:
+        if message.author.bot or message.guild is None:
             return
 
         leveled_up, new_level = core.add_xp(message.author.id)
+        progression.progresser(message.author.id, "messages")
 
         if leveled_up:
-            rank_name = core.get_rank_name(new_level)
+            progression.progresser(message.author.id, "niveaux")
             embed = discord.Embed(
                 title="🎉 Level Up !",
-                description=f"{message.author.mention} vient d'atteindre le **niveau {new_level}** !\n🏆 Rang : **{rank_name}**\n💰 +50 pièces",
+                description=f"{message.author.mention} vient d'atteindre le **niveau {new_level}** !\n🏆 Rang : **{core.get_rank_name(new_level)}**\n💰 +50 pièces",
                 color=discord.Color.gold()
             )
-            await message.channel.send(embed=embed)
-
-            completed_challenge = core.update_challenge_progress(message.author.id, "level_ups", 1)
-            if completed_challenge:
-                await core.complete_challenge(str(message.author.id), completed_challenge, message.channel)
-
-        completed_challenge = core.update_challenge_progress(message.author.id, "messages", 1)
-        if completed_challenge:
-            await core.complete_challenge(str(message.author.id), completed_challenge, message.channel)
-
-        await bot.process_commands(message)
+            try:
+                await message.channel.send(embed=embed)
+            except discord.HTTPException:
+                pass  # salon où le bot ne peut pas écrire
 
     # Gestion d'erreur globale — sans ça, une commande qui plante affiche juste
     # "L'application n'a pas répondu" côté utilisateur, sans explication ni trace exploitable.

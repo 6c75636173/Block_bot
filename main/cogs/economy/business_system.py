@@ -1,8 +1,7 @@
 import discord
-from discord import app_commands
-import json
-import os
-from datetime import datetime, timedelta
+from datetime import datetime
+
+from utils import load_data, save_data
 
 BUSINESS_FILE = "bot_data/business_data.json"
 
@@ -54,19 +53,6 @@ BUSINESS_TYPES = {
     }
 }
 
-def load_data(filepath, default=None):
-    if default is None:
-        default = {}
-    if os.path.exists(filepath):
-        with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return default
-
-def save_data_to_file(filepath, data):
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
-
 def calculate_income(business_type, level):
     biz = BUSINESS_TYPES[business_type]
     base = biz["income_base"]
@@ -84,11 +70,11 @@ def calculate_pending_income(business_data_entry):
     return int(income_per_hour * hours_passed), hours_passed
 
 # Chargé au niveau module (comme game_stats dans economy_extensions.py) pour que
-# /leaderboard (dans addon_profil.py) puisse lire les données du business sans dupliquer le state.
+# /leaderboard (dans profil.py) puisse lire les données du business sans dupliquer le state.
 business_data = load_data(BUSINESS_FILE)
 
 def save_business():
-    save_data_to_file(BUSINESS_FILE, business_data)
+    save_data(BUSINESS_FILE, business_data)
 
 async def setup_business_system(bot, users_data, save_users_callback):
     
@@ -115,7 +101,7 @@ async def setup_business_system(bot, users_data, save_users_callback):
             
             embed.set_footer(text="Utilise les boutons ci-dessous pour gérer votre business")
             
-            await interaction.response.send_message(embed=embed, view=ManageBusinessView(business_data, users_data, save_business, save_users_callback))
+            await interaction.response.send_message(embed=embed, view=ManageBusinessView(user_id, business_data, users_data, save_business, save_users_callback))
         
         else:
             embed = discord.Embed(
@@ -134,7 +120,7 @@ async def setup_business_system(bot, users_data, save_users_callback):
             
             await interaction.response.send_message(embed=embed, view=BuyBusinessView(business_data, users_data, save_business, save_users_callback))
     
-    # Le classement business est désormais dans /leaderboard (catégorie "Business"), voir addon_profil.py
+    # Le classement business est désormais dans /leaderboard (catégorie "Business"), voir profil.py
 
 # ========== VIEWS ==========
 
@@ -196,12 +182,19 @@ class BuyBusinessView(discord.ui.View):
         return callback
 
 class ManageBusinessView(discord.ui.View):
-    def __init__(self, business_data, users_data, save_business, save_users):
+    def __init__(self, owner_id, business_data, users_data, save_business, save_users):
         super().__init__(timeout=180)
+        self.owner_id = owner_id
         self.business_data = business_data
         self.users_data = users_data
         self.save_business = save_business
         self.save_users = save_users
+    
+    async def interaction_check(self, interaction: discord.Interaction):
+        if str(interaction.user.id) != self.owner_id or self.owner_id not in self.business_data:
+            await interaction.response.send_message("❌ Ce n'est pas votre entreprise ! Utilisez `/entreprise`.", ephemeral=True)
+            return False
+        return True
     
     @discord.ui.button(label="💵 Réclamer", style=discord.ButtonStyle.success)
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -242,15 +235,18 @@ class ManageBusinessView(discord.ui.View):
             )
             return
         
-        self.users_data[user_id]["pieces"] -= upgrade_cost
+        # Les revenus en attente sont versés à l'ancien tarif avant de changer de niveau
+        pending, _ = calculate_pending_income(biz_data)
+        biz_data["last_claim"] = datetime.now().isoformat()
+        self.users_data[user_id]["pieces"] += pending - upgrade_cost
         self.save_users()
-        self.business_data[user_id]["level"] += 1
+        biz_data["level"] += 1
         self.save_business()
         
         new_income = calculate_income(biz_data["type"], biz_data["level"])
         
         await interaction.response.send_message(
-            f"✅ **{biz['name']}** niveau **{biz_data['level']}** !\n💰 Nouveau revenu : {new_income} pièces/h",
+            f"✅ **{biz['name']}** niveau **{biz_data['level']}** !\n💰 Nouveau revenu : {new_income} pièces/h\n💵 Revenus en attente versés : {pending} pièces",
             ephemeral=True
         )
     
@@ -264,8 +260,11 @@ class ManageBusinessView(discord.ui.View):
         for lvl in range(1, biz_data["level"]):
             total_invested += biz["upgrade_cost"](lvl)
         
+        niveau = biz_data["level"]
         refund = int(total_invested * 0.5)
         pending, _ = calculate_pending_income(biz_data)
+        
+        gestion = self
         
         class ConfirmView(discord.ui.View):
             def __init__(self):
@@ -277,13 +276,19 @@ class ManageBusinessView(discord.ui.View):
                     await btn_interaction.response.send_message("❌ Pas votre business !", ephemeral=True)
                     return
                 
-                self.users_data[user_id]["pieces"] += refund + pending
-                self.save_users()
-                del self.business_data[user_id]
-                self.save_business()
+                if gestion.business_data.get(user_id) is not biz_data or biz_data["level"] != niveau:
+                    await btn_interaction.response.edit_message(
+                        content="❌ Votre entreprise a changé entre-temps, recommencez la vente.", view=None)
+                    return
+                
+                total = refund + calculate_pending_income(biz_data)[0]
+                del gestion.business_data[user_id]
+                gestion.save_business()
+                gestion.users_data[user_id]["pieces"] += total
+                gestion.save_users()
                 
                 await btn_interaction.response.edit_message(
-                    content=f"✅ Business vendu ! Vous récupérez {refund + pending} pièces.",
+                    content=f"✅ Business vendu ! Vous récupérez {total} pièces.",
                     view=None
                 )
             
@@ -292,7 +297,7 @@ class ManageBusinessView(discord.ui.View):
                 await btn_interaction.response.edit_message(content="❌ Vente annulée.", view=None)
         
         await interaction.response.send_message(
-            f"⚠️ Vendre **{biz['name']}** ?\nTu récupéreras {refund} pièces (50%) + {pending} pièces en attente.",
+            f"⚠️ Vendre **{biz['name']}** ?\nVous récupérerez {refund} pièces (50%) + {pending} pièces en attente.",
             view=ConfirmView(),
             ephemeral=True
         )

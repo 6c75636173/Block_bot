@@ -15,45 +15,24 @@ charge tous les cogs, et lance.
 
 ```
 Block_bot/
-├── bot_data/                   ← Toutes les données JSON (exclu de git, voir .gitignore)
-│   ├── users.json              ← Profils joueurs (XP, pièces, niveau, inventaire)
-│   ├── daily.json              ← Streaks quotidiens par utilisateur
-│   ├── challenges.json         ← Défis quotidiens et progression
-│   ├── missions_data.json      ← Missions quotidiennes et hebdomadaires
-│   ├── achievements.json       ← Succès débloqués par joueur
-│   ├── game_stats.json         ← Stats casino (gains, pertes, total misé)
-│   ├── gangs.json              ← Gangs et membres
-│   ├── marriages.json          ← Liens de mariage entre joueurs
-│   ├── shop.json                ← Objets disponibles en boutique
-│   ├── items_inventory.json    ← Inventaire d'objets spéciaux
-│   ├── boxes_data.json         ← Pity system des caisses + jackpot
-│   ├── scratch_data.json       ← Streaks tickets à gratter
-│   ├── slots_data.json         ← Jackpot de la machine à sous
-│   ├── business_data.json      ← Entreprises par joueur
-│   ├── jail_data.json          ← Prisonniers actuels
-│   ├── logs_config.json        ← Configuration des logs par serveur
-│   ├── verification.json       ← Config vérification par serveur
-│   ├── birthday_data.json      ← Anniversaires + config par serveur
-│   ├── market_data.json        ← Marché joueur-à-joueur
-│   ├── buffs_data.json         ← Bonus actifs par joueur
-│   ├── cooldowns.json          ← Cooldowns persistants
-│   ├── temp_roles.json         ← Rôles temporaires achetés en boutique et leur expiration
-│   └── warnings.json           ← Avertissements de modération
+├── bot_data/                   ← Données (exclu de git, voir .gitignore)
+│   ├── block_bot.db            ← Base SQLite : tout l'état du bot
+│   └── sauvegardes/            ← Une copie par jour, 7 conservées
 ├── main/
 │   ├── block_bot.py             ← Bootstrap : ajoute cogs/*/ au path, crée le bot, charge tout, lance
 │   ├── clear_commands.py        ← À lancer une seule fois pour effacer d'anciennes commandes (voir plus bas)
 │   │
 │   ├── core/                    ← État partagé, utilisé par tous les cogs
 │   │   ├── __init__.py           ← Ré-exporte config+database+bot (import core fonctionne comme avant)
-│   │   ├── config.py             ← Chemins des fichiers, RANKS, DAILY_CHALLENGES
-│   │   ├── database.py           ← Chargement des données JSON + migration coins→pieces
-│   │   └── bot.py                ← Instance bot, get_user_data, get_rank_name, get_display_user, add_xp, défis
+│   │   ├── config.py             ← Noms des espaces de données, RANKS, réglage de l'XP
+│   │   ├── database.py           ← Chargement des données + mise à niveau des anciens profils
+│   │   ├── mises.py              ← Mises bloquées pendant une partie, rendues si le bot redémarre
+│   │   └── bot.py                ← Instance bot, get_user_data, get_rank_name, get_display_user, add_xp
 │   │
 │   ├── utils/                   ← Fonctions génériques réutilisables partout
-│   │   ├── __init__.py           ← Ré-exporte helpers+permissions+embeds (from utils import X fonctionne comme avant)
-│   │   ├── helpers.py            ← load/save JSON, SPECIAL_ITEMS, cooldowns persistants
-│   │   ├── permissions.py        ← is_admin, ConfirmDangerView, ask_confirmation
-│   │   └── embeds.py             ← Réservé aux futurs helpers d'embeds génériques (actuellement peu utilisé)
+│   │   ├── __init__.py           ← Ré-exporte helpers+permissions
+│   │   ├── helpers.py            ← Stockage SQLite, sauvegardes, SPECIAL_ITEMS, cooldowns persistants
+│   │   └── permissions.py        ← is_admin, refus_hierarchie, ConfirmDangerView, ask_confirmation
 │   │
 │   └── cogs/                    ← Un dossier par domaine
 │       ├── profil/profil.py           ← /profil, /leaderboard
@@ -63,7 +42,8 @@ Block_bot/
 │       │   ├── quotidien.py            ← /quotidien
 │       │   ├── business_system.py      ← /entreprise
 │       │   ├── items_system.py         ← /objet_*, groupe /marche
-│       │   ├── addictive_systems.py    ← tickets, caisses, missions
+│       │   ├── progression.py          ← bonus, part du conjoint, stats, succès, compteurs de missions
+│       │   ├── addictive_systems.py    ← tickets, caisses, /missions
 │       │   ├── temp_roles_system.py    ← rôles temporaires (achetés via /admin → Boutique)
 │       │   └── economy_extensions.py   ← mariage, gang, succès, travailler/crime/braquage, duel
 │       ├── casino/
@@ -76,12 +56,14 @@ Block_bot/
 │       ├── admin/admin.py             ← /admin (panneau à boutons complet)
 │       ├── moderation/
 │       │   ├── moderation.py           ← /avertir, /expulser, /bannir, /nettoyer...
+│       │   ├── sanctions_auto.py       ← groupe /sanctions
 │       │   └── jail_system.py          ← /emprisonner, /emprisonner_temporaire, /liberer
 │       ├── verification/verification_system.py  ← groupe /verification
 │       ├── logs/logs_system.py        ← groupe /journaux + événements de logs
 │       ├── birthday/birthday_system.py ← groupe /anniversaire
 │       └── events/events.py           ← on_ready, on_member_join, on_message, gestion d'erreur globale
 │
+├── tests/                      ← Tests, sans connexion à Discord (voir plus bas)
 ├── .env                        ← Contient DISCORD_TOKEN (jamais commité)
 ├── README.md                   ← Présentation et installation
 ├── COMMANDES.md                ← Liste complète de toutes les commandes
@@ -111,8 +93,8 @@ en classes.
 
 `core/` centralise tout ce qui est utilisé par plusieurs domaines à la fois : les données
 utilisateur (`core.users_data`), la boutique (`core.shop_items`), les fonctions
-`get_user_data`, `get_rank_name`, `get_display_user`, `add_xp`, et la gestion des défis
-quotidiens — réparti en 3 fichiers (`config.py`, `database.py`, `bot.py`) mais ré-exporté
+`get_user_data`, `get_rank_name`, `get_display_user`, `add_xp` et les mises en cours
+(`core.mises`) — réparti en 4 fichiers (`config.py`, `database.py`, `bot.py`, `mises.py`) mais ré-exporté
 intégralement par `core/__init__.py`, donc `import core` puis `core.xxx` fonctionne
 exactement comme avec l'ancien `core.py` monolithique (avant la mise en dossiers). `core.bot` est rempli une seule
 fois par `block_bot.py` via `core.init_bot(bot)` au démarrage.
@@ -124,12 +106,36 @@ désynchronisation entre `core/` et ces modules.
 
 ### `utils/` — fonctions génériques
 
-Même principe que `core/` : `utils/` est réparti en `helpers.py` (JSON, items spéciaux,
-cooldowns), `permissions.py` (vérification admin, confirmations d'actions destructives —
-extrait de `cogs/admin/admin.py` où ça vivait avant, généralisé pour être réutilisable
-ailleurs) et `embeds.py` (encore peu rempli — voir sa docstring). `utils/__init__.py`
-ré-exporte tout, donc `from utils import load_data, SPECIAL_ITEMS, is_admin, ...`
-fonctionne sans changement ailleurs dans le code.
+Même principe que `core/` : `utils/` est réparti en `helpers.py` (stockage, items spéciaux,
+cooldowns) et `permissions.py` (vérification admin, hiérarchie des rôles, confirmations).
+`utils/__init__.py` ré-exporte tout.
+
+### Stockage SQLite
+
+`load_data(chemin)` et `save_data(chemin, data)` gardent la forme qu'ils avaient avec les
+fichiers JSON, mais écrivent dans `bot_data/block_bot.db`. Le nom du « fichier » devient un
+espace (`bot_data/users.json` → `users`) et chaque clé de premier niveau une ligne. Seules les
+lignes modifiées sont écrites, en une transaction. Sur les chemins très fréquents, passez
+`keys=[...]` (ou `core.save_users(uid)`) pour ne comparer que ces lignes.
+
+Un ancien fichier JSON est importé une seule fois, au premier chargement de son espace.
+
+### Ajouter un jeu
+
+- Tirage immédiat : débiter la mise, puis `progression.regler_partie(uid, mise, retour)`.
+- Partie avec des boutons : `core.mises.bloquer()` au début, `core.mises.cloturer()` à la fin,
+  puis `regler_partie`. Si le bot redémarre entre les deux, la mise est rendue.
+- Régler la partie **avant** l'animation, jamais après.
+- Ajouter le rendement du jeu à `tests/test_equilibrage.py`.
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Ils chargent le vrai bot dans un dossier temporaire, sans se connecter à Discord.
 
 ---
 
@@ -169,12 +175,12 @@ fonctions réutilisables (`do_argent_ajouter`, `do_xp_ajouter`, etc. dans
 ### Cooldowns
 | Commande | Cooldown | Stockage |
 |---|---|---|
-| `/travailler` | 1 heure | `cooldowns.json` ✅ persisté |
-| `/crime` | 30 minutes | `cooldowns.json` ✅ persisté |
-| `/braquage` | 2 heures | `cooldowns.json` ✅ persisté |
-| `/course` | 2 minutes | `cooldowns.json` ✅ persisté |
-| `/machine_a_sous` | 10 secondes | `cooldowns.json` ✅ — démarre à la fin du spin, pas à l'appel |
-| `/quotidien` | 24h (reset minuit) | `daily.json` ✅ |
+| `/travailler` | 1 heure | espace `cooldowns` ✅ persisté |
+| `/crime` | 30 minutes | espace `cooldowns` ✅ persisté |
+| `/braquage` | 2 heures | espace `cooldowns` ✅ persisté |
+| `/course` | 2 minutes | espace `cooldowns` ✅ persisté |
+| `/machine_a_sous` | 10 secondes | espace `cooldowns` ✅ — démarre à la fin du spin, pas à l'appel |
+| `/quotidien` | 24h (reset minuit) | espace `daily` ✅ |
 
 Persistés via `main/utils/helpers.py` (`check_cooldown`/`set_cooldown`) : survivent aux redémarrages.
 
@@ -183,15 +189,20 @@ Persistés via `main/utils/helpers.py` (`check_cooldown`/`set_cooldown`) : survi
 |---|---|---|
 | Pile ou face | 50% | Gain x2 |
 | Blackjack | Variable | x2.5 si Blackjack naturel |
-| Roulette russe | 80% | x5 la mise si survie, mise de 10 à 100 |
-| Roulette soviétique | 16.7% | x2.5 si survie |
+| Roulette russe | 80% | x1.2 la mise si survie, mise de 10 à 100 |
+| Roulette soviétique | 16.7% | x5.5 si survie |
+| Course | 10 à 30% | x3 à x9.2, même rendement pour tous les chevaux |
 | Crime | 40% | Multiplicateur selon période |
 | Braquage | 30% | Gains partagés entre l'équipe |
 | Machine à sous | Variable | Selon symboles et poids |
 
-### Système de pity des caisses
-`boxes_data.json` : après un certain nombre d'ouvertures sans item rare, la probabilité
-augmente automatiquement.
+### Objet garanti dans les caisses
+Un objet est garanti après 4 000 pièces dépensées en caisses sans en trouver. Plus un objet a de
+valeur, plus il est rare.
+
+### Plafond des bonus d'objets
+Un bonus de gains rapporte au maximum la valeur de l'objet en pièces. Sans ce plafond, « x2 gains
+casino » sur pile ou face créerait des pièces à l'infini.
 
 ### Détection des soldes anormaux
 `/admin` → 📊 Stats économie calcule la **médiane** des soldes (pas la moyenne, qui serait
@@ -202,16 +213,14 @@ médiane.
 `/admin` → 🛍️ Boutique → Rôle temporaire : le bot crée le rôle Discord automatiquement
 s'il n'existe pas, l'attribue à l'achat, le retire après la durée choisie. Racheter avant
 expiration **prolonge** le temps restant (additionne, ne reset pas). Le rôle est supprimé
-du serveur quand plus personne ne l'a. Vérification toutes les 5 minutes
-(`temp_roles.json`). Le bot doit avoir la permission "Gérer les rôles", avec son propre
+du serveur quand plus personne ne l'a, seulement si le bot l'avait créé. Vérification toutes les 5 minutes
+(espace `temp_roles`). Le bot doit avoir la permission "Gérer les rôles", avec son propre
 rôle au-dessus du rôle temporaire dans la hiérarchie — sinon l'achat est remboursé.
 
-### Permissions par sous-commande — limitation Discord
-L'API Discord ne permet de régler les permissions par défaut qu'au niveau du **groupe
-entier** (ex : `/verification`), pas sous-commande par sous-commande. Le code déclare
-quand même chaque sous-commande avec son niveau de permission voulu, mais si des membres
-non-admin accèdent à une sous-commande censée être restreinte, ajuste manuellement dans
-**Paramètres du serveur → Intégrations**.
+### Permissions par sous-commande
+Discord ne règle les permissions par défaut qu'au niveau du **groupe entier** et ignore
+`default_permissions` sur une sous-commande. Dans un groupe ouvert à tous, une sous-commande
+réservée doit donc utiliser `@app_commands.checks.has_permissions(...)`, vérifié par le bot.
 
 ### Gestion d'erreur globale
 Toute commande qui plante affiche un message clair adapté au type d'erreur (permissions
@@ -223,7 +232,7 @@ en a un. Voir `cogs/events/events.py`.
 ### Redémarrage et synchronisation des commandes
 Après un redémarrage, les commandes slash peuvent prendre jusqu'à **1 heure** pour se
 synchroniser globalement sur Discord (souvent bien plus rapide en pratique). `block_bot.py`
-appelle `bot.tree.sync()` à chaque `on_ready()`, ce qui remplace intégralement la liste de
+appelle `bot.tree.sync()` une fois par démarrage, ce qui remplace intégralement la liste de
 commandes globales par celle du code actuel — donc les anciens noms disparaissent
 automatiquement avec le temps, sans action supplémentaire.
 
@@ -238,7 +247,7 @@ automatiquement avec le temps, sans action supplémentaire.
    script après usage.
 
 Les données persistantes sont toutes dans `bot_data/` et survivent aux redémarrages,
-cooldowns compris.
+cooldowns, paris et mises en cours compris.
 
 ---
 
@@ -335,9 +344,29 @@ uniquement en français.
 | Fautes laissées par le passage du « tu » au « vous » | Accords et majuscules corrigés. |
 | `main/Ulysse.py`, copie de `block_bot.py` sous l'ancien nom du bot | Supprimé. |
 
+### Correctifs du 02/01/2027
+
+| Problème | Solution appliquée |
+|---|---|
+| N'importe qui pouvait configurer la vérification ou le rôle d'anniversaire, et s'attribuer un rôle | Permissions vérifiées par le bot. |
+| L'anniversaire remplaçait le solde par 500 pièces | 500 pièces ajoutées, un seul cadeau par an. |
+| Le poker plantait à chaque fin de partie, et personne ne voyait ses cartes | Fin de partie réécrite, bouton 👀, les deux joueurs valident chaque phase. |
+| Les caisses ne versaient pas les pièces, et leurs objets disparaissaient | Versement corrigé, un seul inventaire partagé. |
+| Un objet pouvait être vendu plusieurs fois | Possession revérifiée au moment de confirmer. |
+| Un nouveau gang pouvait en écraser un autre | Identifiants jamais réutilisés par un gang existant. |
+| Les peines de prison n'étaient levées qu'à midi | Vérification toutes les 30 secondes. Une deuxième peine ne fait plus perdre les rôles. |
+| Un rôle existant vendu en boutique était supprimé du serveur à l'expiration | Seuls les rôles créés par le bot sont supprimés. |
+| Vendre son entreprise plantait | Corrigé. |
+| Le journal ne reconnaissait pas les expulsions ni les auteurs | Dates comparées dans le même fuseau. |
+| Les commandes plantaient pour un membre n'ayant jamais écrit | Profil créé à la première utilisation. |
+| Parier deux fois effaçait la première mise, un redémarrage effaçait tout | Mises cumulées et enregistrées. |
+| Abandonner une main de blackjack évitait de perdre | Mise bloquée dès le début. |
+| Presque tous les jeux rapportaient plus que la mise | Gains rééquilibrés et testés. |
+| Bonus d'objets, tickets gratuits, part du conjoint, 6 succès et plusieurs missions sans effet | Branchés dans `progression.py`. |
+| Défis quotidiens et missions faisaient doublon | Fusionnés dans `/missions`, `/recuperer_mission` devient un bouton. |
+
 **Encore ouvert (décision produit, pas du nettoyage) :**
 
 | Sujet | Pourquoi ce n'est pas fait |
 |---|---|
 | Tickets et caisses sont deux systèmes séparés | Les mécaniques restent distinctes, mais leurs commandes sont regroupées sous `/tickets` et `/caisses`. |
-| Architecture JSON vs SQLite | Le bot self-hosté reste en JSON, choix assumé pour la simplicité de déploiement. Une architecture SQLite + API + dashboard web a été envisagée à un moment mais n'a jamais été branchée sur ce déploiement — si des traces de cette idée existent encore quelque part, elles sont obsolètes. |

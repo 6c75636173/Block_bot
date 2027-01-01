@@ -5,10 +5,11 @@ Système de vérification avec captcha visuel simple et fonctionnel
 import discord
 from discord import app_commands
 import random
-import string
 from datetime import datetime, timedelta
 from PIL import Image, ImageDraw, ImageFont
 import io
+
+import jail_system
 
 # Données de vérification en mémoire
 pending_verifications = {}  # {guild_id: {user_id: {"code": str, "expires": datetime}}}
@@ -64,6 +65,7 @@ async def send_verification_message(channel, member, verification_config):
     guild_id = str(member.guild.id)
     user_id = str(member.id)
     
+    cleanup_expired_verifications()
     code = generate_captcha_code()
     
     if guild_id not in pending_verifications:
@@ -100,7 +102,6 @@ async def send_verification_message(channel, member, verification_config):
         value="Utilise `/verification nouveau_captcha`",
         inline=True
     )
-    embed.set_footer(text="⚠️ Le code est sensible à la casse (majuscules/minuscules)")
     
     try:
         message = await channel.send(content=f"{member.mention}", embed=embed, file=file)
@@ -109,8 +110,10 @@ async def send_verification_message(channel, member, verification_config):
         print(f"Erreur envoi captcha: {e}")
 
 def setup_verification_commands(bot, verification_config, save_verification_config):
-    """Configure toutes les commandes du groupe /verification (anciennement coupé entre
-    ce fichier et block_bot.py — maintenant tout est ici, un seul endroit pour ce domaine)."""
+    """Configure toutes les commandes du groupe /verification.
+
+    Discord ignore default_permissions sur une sous-commande : les droits doivent être
+    vérifiés par le bot, avec checks.has_permissions."""
     verification_group = app_commands.Group(name="verification", description="Système de vérification anti-raid")
     bot.tree.add_command(verification_group)
 
@@ -125,6 +128,10 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
             return
         
         config = verification_config[guild_id]
+        
+        if jail_system.est_prisonnier(interaction.user):
+            await interaction.response.send_message("❌ Impossible pendant une peine de prison.", ephemeral=True)
+            return
         
         if guild_id not in pending_verifications or user_id not in pending_verifications[guild_id]:
             await interaction.response.send_message(
@@ -143,10 +150,9 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
             )
             return
         
-        # Vérifier le code (sensible à la casse)
         if code.upper() != user_data["code"].upper():
             await interaction.response.send_message(
-                "❌ Code incorrect ! Vérifie bien l'image et réessaye.\n💡 Le code est sensible à la casse.",
+                "❌ Code incorrect ! Vérifiez bien l'image et réessayez.",
                 ephemeral=True
             )
             return
@@ -229,6 +235,7 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
         
         await interaction.response.send_message("✅ Un nouveau captcha va être envoyé...", ephemeral=True)
         await send_verification_message(channel, interaction.user, verification_config)
+
     @verification_group.command(name="configurer", description="Configure le système de vérification")
     @app_commands.describe(
         salon_verification="Le salon où les captchas apparaîtront",
@@ -236,7 +243,7 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
         role_non_verifie="Le rôle à donner en attendant (optionnel)",
         salon_logs="Salon pour les logs de vérification (optionnel)"
     )
-    @app_commands.default_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     async def setup_verification(
         interaction: discord.Interaction, 
         salon_verification: discord.TextChannel,
@@ -262,7 +269,7 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
         )
         embed.add_field(
             name="💡 Conseils",
-            value="• Le code est sensible à la casse (A ≠ a)\n• Chaque captcha expire après 10 minutes\n• Utilise `/verification nouveau_captcha` pour un nouveau code",
+            value="• Chaque captcha expire après 10 minutes\n• Utilise `/verification nouveau_captcha` pour un nouveau code",
             inline=False
         )
     
@@ -289,7 +296,7 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
         await interaction.response.send_message(embed=confirm_embed)
 
     @verification_group.command(name="desactiver", description="Désactive le système de vérification")
-    @app_commands.default_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     async def disable_verification(interaction: discord.Interaction):
         guild_id = str(interaction.guild.id)
     
@@ -313,7 +320,7 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
 
     @verification_group.command(name="verifier_membre", description="Vérifie manuellement un utilisateur")
     @app_commands.describe(membre="Le membre à vérifier manuellement")
-    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.checks.has_permissions(moderate_members=True)
     async def verify_user_cmd(interaction: discord.Interaction, membre: discord.Member):
         guild_id = str(interaction.guild.id)
     
@@ -377,135 +384,6 @@ def setup_verification_commands(bot, verification_config, save_verification_conf
                 )
                 log_embed.set_thumbnail(url=membre.display_avatar.url)
                 await log_channel.send(embed=log_embed)
-
-class VerificationView(discord.ui.View):
-    def __init__(self, user_id, code):
-        super().__init__(timeout=600)  # 10 minutes
-        self.user_id = user_id
-        self.code = code
-    
-    @discord.ui.button(label="✅ J'ai entré le code", style=discord.ButtonStyle.green, custom_id="check_verification")
-    async def check_verification(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas votre captcha !", ephemeral=True)
-            return
-        
-        await interaction.response.send_message("⏳ Vérification en cours...", ephemeral=True)
-        
-        # La vérification se fait via la commande /verify
-        # Ce bouton sert juste à confirmer qu'ils ont essayé
-    
-    @discord.ui.button(label="🔄 Nouveau captcha", style=discord.ButtonStyle.blurple, custom_id="new_captcha")
-    async def new_captcha(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.user_id:
-            await interaction.response.send_message("❌ Ce n'est pas votre captcha !", ephemeral=True)
-            return
-        
-        await interaction.response.defer()
-        
-        try:
-            await interaction.message.delete()
-        except:
-            pass
-        
-        await interaction.followup.send("✅ Utilise `/verification nouveau_captcha` pour obtenir un nouveau code.", ephemeral=True)
-
-async def send_captcha_to_channel(channel, user, verification_config):
-    """Envoie un captcha visuel dans le salon de vérification"""
-    guild_id = str(channel.guild.id)
-    user_id = str(user.id)
-    
-    code = generate_captcha_code()
-    
-    captcha_image = generate_captcha_image(code)
-    file = discord.File(fp=captcha_image, filename="captcha.png")
-    
-    embed = discord.Embed(
-        title="🛡️ Vérification requise",
-        description=f"{user.mention}, bienvenue sur le serveur !\n\nPour accéder aux salons, entre le code affiché dans l'image ci-dessous.",
-        color=discord.Color.blue()
-    )
-    embed.set_image(url="attachment://captcha.png")
-    embed.add_field(
-        name="📝 Comment se vérifier ?",
-        value=f"Utilise la commande : `/verification verifier [code]`\nExemple : `/verification verifier ABC123`",
-        inline=False
-    )
-    embed.set_footer(text="⏱️ Ce code expire dans 10 minutes • Sensible à la casse")
-    
-    view = VerificationView(user.id, code)
-    
-    message = await channel.send(embed=embed, file=file, view=view)
-    
-    if guild_id not in pending_verifications:
-        pending_verifications[guild_id] = {}
-    
-    pending_verifications[guild_id][user_id] = {
-        "code": code,
-        "message_id": message.id,
-        "expires": datetime.now() + timedelta(minutes=10)
-    }
-    
-    return message
-
-async def verify_user_with_code(interaction, code, verification_config):
-    """Vérifie un utilisateur avec le code fourni"""
-    guild_id = str(interaction.guild.id)
-    user_id = str(interaction.user.id)
-    
-    config = verification_config.get(guild_id)
-    if not config:
-        return False, "❌ Le système de vérification n'est pas configuré sur ce serveur."
-    
-    verified_role = interaction.guild.get_role(config.get("verified_role_id"))
-    if verified_role and verified_role in interaction.user.roles:
-        return False, "✅ Vous êtes déjà vérifié !"
-    
-    if guild_id not in pending_verifications or user_id not in pending_verifications[guild_id]:
-        return False, "❌ Vous n'avez pas de code de vérification en attente. Utilise `/verification nouveau_captcha` pour en obtenir un."
-    
-    user_verification = pending_verifications[guild_id][user_id]
-    
-    if datetime.now() > user_verification["expires"]:
-        del pending_verifications[guild_id][user_id]
-        return False, "❌ Votre code a expiré ! Utilise `/verification nouveau_captcha` pour en obtenir un nouveau."
-    
-    # Vérifier le code (sensible à la casse)
-    if code != user_verification["code"]:
-        return False, "❌ Code incorrect ! Vérifie bien les majuscules/minuscules.\n💡 Astuce : Le code est sensible à la casse (A ≠ a)"
-    
-    if config.get("unverified_role_id"):
-        unverified_role = interaction.guild.get_role(config["unverified_role_id"])
-        if unverified_role and unverified_role in interaction.user.roles:
-            await interaction.user.remove_roles(unverified_role)
-    
-    if verified_role:
-        await interaction.user.add_roles(verified_role)
-    
-    try:
-        if config.get("channel_id"):
-            channel = interaction.guild.get_channel(config["channel_id"])
-            if channel:
-                message = await channel.fetch_message(user_verification["message_id"])
-                await message.delete()
-    except:
-        pass
-    
-    del pending_verifications[guild_id][user_id]
-    
-    if config.get("log_channel_id"):
-        log_channel = interaction.guild.get_channel(config["log_channel_id"])
-        if log_channel:
-            log_embed = discord.Embed(
-                title="✅ Nouveau membre vérifié",
-                description=f"{interaction.user.mention} ({interaction.user})",
-                color=discord.Color.green(),
-                timestamp=datetime.now()
-            )
-            log_embed.set_thumbnail(url=interaction.user.display_avatar.url)
-            await log_channel.send(embed=log_embed)
-    
-    return True, f"✅ Vérification réussie !\n\nBienvenue sur le serveur {interaction.user.mention} !\nVous avez maintenant accès à tous les salons. Amuse-vous bien ! 🎉"
 
 def cleanup_expired_verifications():
     """Nettoie les vérifications expirées"""

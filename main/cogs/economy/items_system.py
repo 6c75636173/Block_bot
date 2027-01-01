@@ -1,11 +1,8 @@
 import discord
 from discord import app_commands
-import json
-import os
-import random
 from datetime import datetime, timedelta
 
-from utils import SPECIAL_ITEMS  # source unique — voir utils.py
+from utils import SPECIAL_ITEMS, load_data, save_data
 
 # ========== FICHIERS ==========
 
@@ -48,19 +45,6 @@ CRAFT_RECIPES = {
 
 # ========== UTILITAIRES ==========
 
-def load_data(filepath, default=None):
-    if default is None:
-        default = {}
-    if os.path.exists(filepath):
-        with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return default
-
-def save_data_to(filepath, data):
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
-
 def get_user_items(items_inventory, user_id):
     return items_inventory.get(str(user_id), [])
 
@@ -98,43 +82,56 @@ def add_item(items_inventory, user_id, item_name):
 # ========== BUFFS ==========
 
 def get_active_buffs(buffs_data, user_id):
-    uid = str(user_id)
-    if uid not in buffs_data:
-        return []
     now = datetime.now()
-    return [b for b in buffs_data[uid] if datetime.fromisoformat(b["expires"]) > now]
+    return [b for b in buffs_data.get(str(user_id), [])
+            if datetime.fromisoformat(b["expires"]) > now and b.get("plafond") != 0]
 
-def get_multiplier(buffs_data, user_id, buff_type):
-    multiplier = 1.0
-    for buff in get_active_buffs(buffs_data, user_id):
-        if buff["type"] in (buff_type, "all_multiplier"):
-            multiplier *= buff["value"]
-    return multiplier
 
 def clean_expired_buffs(buffs_data, user_id):
     uid = str(user_id)
-    if uid not in buffs_data:
-        return
-    now = datetime.now()
-    buffs_data[uid] = [b for b in buffs_data[uid] if datetime.fromisoformat(b["expires"]) > now]
+    if uid in buffs_data:
+        buffs_data[uid] = get_active_buffs(buffs_data, uid)
 
-# Fonction publique pour les autres modules
-def get_buff_multiplier(user_id, buff_type):
-    buffs_data = load_data(BUFFS_FILE)
-    clean_expired_buffs(buffs_data, user_id)
-    return get_multiplier(buffs_data, user_id, buff_type)
+
+def consommer_bonus(user_id, type_bonus, gain):
+    """Pièces ajoutées à un gain par les objets actifs.
+
+    Chaque objet rapporte au maximum sa valeur en pièces : sans ce plafond, un bonus casino
+    sur un jeu équitable créerait des pièces à l'infini."""
+    uid = str(user_id)
+    types = {type_bonus, "all_multiplier"}
+    if type_bonus == "slots_luck":
+        types.add("casino_multiplier")
+    total = 0
+    for buff in get_active_buffs(buffs_data, uid):
+        if buff["type"] not in types:
+            continue
+        plafond = buff.get("plafond", SPECIAL_ITEMS[buff["item"]]["value"])
+        bonus = min(int(gain * (buff["value"] - 1)), plafond)
+        buff["plafond"] = plafond - bonus
+        total += bonus
+    if total:
+        save_data(BUFFS_FILE, buffs_data, keys=[uid])
+    return total
+
+
+def duree_cooldown(user_id, duree: timedelta) -> timedelta:
+    """Durée d'attente, réduite si un objet « Cooldowns » est actif."""
+    reductions = [b["value"] for b in get_active_buffs(buffs_data, user_id) if b["type"] == "cooldown_reducer"]
+    return duree * min(reductions, default=1)
+
 
 # ========== ÉTAT PARTAGÉ (niveau module) ==========
 # Chargé une fois au niveau module — comme business_data dans business_system.py —
-# pour que le menu à boutons de /boutique (dans addon_boutique.py) puisse appeler directement
+# pour que le menu à boutons de /boutique (dans boutique.py) puisse appeler directement
 # la logique du marché sans dépendre des closures de setup_items_system().
 items_inventory = load_data(ITEMS_FILE)
 market_data     = load_data(MARKET_FILE, {"listings": []})
 buffs_data      = load_data(BUFFS_FILE)
 
-def save_items():  save_data_to(ITEMS_FILE,  items_inventory)
-def save_market(): save_data_to(MARKET_FILE, market_data)
-def save_buffs():  save_data_to(BUFFS_FILE,  buffs_data)
+def save_items():  save_data(ITEMS_FILE,  items_inventory)
+def save_market(): save_data(MARKET_FILE, market_data)
+def save_buffs():  save_data(BUFFS_FILE,  buffs_data)
 
 # Références vers users_data/save_users_callback, fixées au moment de setup_items_system().
 # Permettent aux fonctions "core" ci-dessous d'être appelées depuis block_bot.py (boutons/modals)
@@ -238,8 +235,7 @@ async def market_purchase_core(interaction: discord.Interaction, listing_id: int
     users_data_ref[uid]["pieces"] -= total_price
     net = int(total_price * 0.95)
     sid = listing["seller_id"]
-    if sid in users_data_ref:
-        users_data_ref[sid]["pieces"] += net
+    users_data_ref[sid]["pieces"] += net
     save_users_ref()
     for _ in range(quantite):
         add_item(items_inventory, uid, listing["item"])
@@ -285,7 +281,7 @@ async def market_cancel_core(interaction: discord.Interaction, listing_id: int):
         f"✅ Annonce retirée ! **{qty}x {listing['item']}** {'sont' if qty > 1 else 'est'} de retour dans votre inventaire.", ephemeral=True)
 
 
-# ========== MODALS & VUE DU MENU MARCHÉ (boutons — voir /boutique dans addon_boutique.py) ==========
+# ========== MODALS & VUE DU MENU MARCHÉ (boutons — voir /boutique dans boutique.py) ==========
 
 class MarketSellModal(discord.ui.Modal, title="Vendre un item"):
     item = discord.ui.TextInput(label="Nom exact de l'item", placeholder="ex: 💎 Diamant Éternel", required=True, max_length=100)
@@ -372,7 +368,9 @@ class ConfirmSellView(discord.ui.View):
         if str(interaction.user.id) != self.user_id:
             await interaction.response.send_message("❌ Ce n'est pas votre menu !", ephemeral=True)
             return
-        remove_item(self.items_inventory, self.user_id, self.item)
+        if not remove_item(self.items_inventory, self.user_id, self.item):
+            await interaction.response.edit_message(content="❌ Vous n'avez plus cet objet.", embed=None, view=None)
+            return
         self.save_items()
         self.users_data[self.user_id]["pieces"] += self.price
         self.save_users()
@@ -390,50 +388,6 @@ class ConfirmSellView(discord.ui.View):
             await interaction.response.send_message("❌ Ce n'est pas votre menu !", ephemeral=True)
             return
         await interaction.response.edit_message(content="❌ Vente annulée.", embed=None, view=None)
-
-
-class AcceptOfferView(discord.ui.View):
-    def __init__(self, item, price, seller_id, buyer_id, items_inventory, users_data, save_items, save_users):
-        super().__init__(timeout=120)
-        self.item = item
-        self.price = price
-        self.seller_id = seller_id
-        self.buyer_id = buyer_id
-        self.items_inventory = items_inventory
-        self.users_data = users_data
-        self.save_items = save_items
-        self.save_users = save_users
-
-    @discord.ui.button(label="✅ Accepter", style=discord.ButtonStyle.success)
-    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if str(interaction.user.id) != self.buyer_id:
-            await interaction.response.send_message("❌ Cette offre n'est pas pour vous !", ephemeral=True)
-            return
-        if self.users_data.get(self.buyer_id, {}).get("pièces", 0) < self.price:
-            await interaction.response.send_message("❌ Plus assez de pièces !", ephemeral=True)
-            return
-        if not has_item(self.items_inventory, self.seller_id, self.item):
-            await interaction.response.send_message("❌ Le vendeur n'a plus cet item !", ephemeral=True)
-            return
-        self.users_data[self.buyer_id]["pieces"] -= self.price
-        self.users_data[self.seller_id]["pieces"] += self.price
-        self.save_users()
-        remove_item(self.items_inventory, self.seller_id, self.item)
-        add_item(self.items_inventory, self.buyer_id, self.item)
-        self.save_items()
-        embed = discord.Embed(
-            title="🤝 Échange conclu !",
-            description=f"**{self.item}** échangé pour **{self.price} pièces** !",
-            color=discord.Color.green()
-        )
-        await interaction.response.edit_message(embed=embed, view=None)
-
-    @discord.ui.button(label="❌ Refuser", style=discord.ButtonStyle.danger)
-    async def refuse(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if str(interaction.user.id) != self.buyer_id:
-            await interaction.response.send_message("❌ Cette offre n'est pas pour vous !", ephemeral=True)
-            return
-        await interaction.response.edit_message(content="❌ Offre refusée.", embed=None, view=None)
 
 
 # ========== SETUP COMMANDES ==========
@@ -539,6 +493,7 @@ async def setup_items_system(bot, users_data, save_users_callback):
             "value":   buff_info["value"],
             "label":   buff_info["label"],
             "item":    item,
+            "plafond": SPECIAL_ITEMS[item]["value"] if buff_info["type"] != "cooldown_reducer" else None,
             "expires": expires.isoformat()
         })
         clean_expired_buffs(buffs_data, uid)
@@ -548,6 +503,8 @@ async def setup_items_system(bot, users_data, save_users_callback):
             description=f"**{buff_info['label']}**\npendant **{buff_info['duration']} minutes** !",
             color=discord.Color.green())
         embed.add_field(name="⏰ Expire", value=f"<t:{int(expires.timestamp())}:R>", inline=False)
+        if buff_info["type"] != "cooldown_reducer":
+            embed.add_field(name="💰 Plafond", value=f"{SPECIAL_ITEMS[item]['value']} pièces de bonus au total", inline=False)
         await interaction.response.send_message(embed=embed)
 
     # ── /buffs ──────────────────────────────────────────────
@@ -563,9 +520,10 @@ async def setup_items_system(bot, users_data, save_users_callback):
         embed = discord.Embed(title="⚡ Bonus actifs", color=discord.Color.green())
         for buff in active:
             expires = datetime.fromisoformat(buff["expires"])
+            reste = f"\n💰 Encore {buff['plafond']} pièces de bonus possibles" if buff.get("plafond") else ""
             embed.add_field(
                 name=f"{buff['item']}",
-                value=f"**{buff['label']}**\n⏰ Expire <t:{int(expires.timestamp())}:R>",
+                value=f"**{buff['label']}**\n⏰ Expire <t:{int(expires.timestamp())}:R>{reste}",
                 inline=False)
         await interaction.response.send_message(embed=embed)
 

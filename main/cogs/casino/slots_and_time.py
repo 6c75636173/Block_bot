@@ -1,13 +1,12 @@
 import discord
-from discord.ext import commands
 from discord import app_commands
-import json
-import os
 import random
 import asyncio
 from datetime import datetime, timedelta
 
-from utils import check_cooldown, set_cooldown  # cooldown persistant — voir utils.py
+import core
+import progression
+from utils import check_cooldown, load_data, save_data, set_cooldown
 
 # Fichier de données
 SLOTS_FILE = "bot_data/slots_data.json"
@@ -30,6 +29,13 @@ MULTIPLIERS = [
     {"symbol": "✨", "value": 10, "chance": 0.02}   # 2% chance x10
 ]
 
+# Une paire rapporte cette part du triple. Réglée pour que la machine rende un peu moins que
+# la mise en moyenne, même en Happy Hour (voir tests/test_equilibrage.py).
+PART_PAIRE = 0.15
+
+# Le jackpot entier se gagne à partir de cette mise ; en dessous, on en gagne une part proportionnelle.
+MISE_JACKPOT_COMPLET = 100
+
 def get_weighted_symbol():
     """Tire un symbole selon les poids"""
     symbols = list(SLOT_SYMBOLS.keys())
@@ -47,11 +53,11 @@ def calculate_win(reels, bet, multiplier):
     """Calcule le gain"""
     if reels[0] == reels[1] == reels[2]:
         base_win = SLOT_SYMBOLS[reels[0]]["value"] * bet
-        return base_win * multiplier, "triple"
+        return int(base_win * multiplier), "triple"
     
     elif reels[0] == reels[1] or reels[1] == reels[2]:
         symbol = reels[0] if reels[0] == reels[1] else reels[1]
-        base_win = SLOT_SYMBOLS[symbol]["value"] * bet * 0.5
+        base_win = SLOT_SYMBOLS[symbol]["value"] * bet * PART_PAIRE
         return int(base_win * multiplier), "double"
     
     return 0, None
@@ -92,11 +98,11 @@ def get_time_bonus(period):
     bonuses = {
         "aube": {
             "name": "Aube Dorée",
-            "slots_multiplier": 1.25,
+            "slots_multiplier": 1.1,
             "work_bonus": 1.15,
             "crime_bonus": 1.0,
             "ticket_discount": 0.9,  # -10%
-            "description": "Les machines à sous rapportent +25% !\nLes tickets coûtent -10% !"
+            "description": "Les machines à sous rapportent +10% !\nLes tickets coûtent -10% !"
         },
         "jour": {
             "name": "Journée Productive",
@@ -104,124 +110,116 @@ def get_time_bonus(period):
             "work_bonus": 1.3,
             "crime_bonus": 0.8,
             "ticket_discount": 1.0,
-            "description": "Le travail paie +30% !\nLes crimes sont plus risqués."
+            "description": "Le travail paie +30% !\nLes crimes rapportent moins (-20%)."
         },
         "crepuscule": {
             "name": "Heure Magique",
-            "slots_multiplier": 1.5,
+            "slots_multiplier": 1.2,
             "work_bonus": 1.0,
             "crime_bonus": 1.2,
             "ticket_discount": 0.85,  # -15%
-            "description": "✨ HAPPY HOUR ✨\nMachines à sous : +50% gains !\nTickets : -15% !"
+            "description": "✨ HAPPY HOUR ✨\nMachines à sous : +20% gains !\nTickets : -15% !"
         },
         "nuit": {
             "name": "Nuit Mystérieuse",
-            "slots_multiplier": 1.1,
+            "slots_multiplier": 1.05,
             "work_bonus": 0.7,
             "crime_bonus": 1.5,
             "ticket_discount": 1.0,
-            "description": "Les crimes rapportent +50% !\nLes caisses peuvent drop double !"
+            "description": "Les crimes rapportent +50% !\nLe travail paie moins (-30%)."
         }
     }
     
     return bonuses.get(period, bonuses["jour"])
 
 class SlotsView(discord.ui.View):
-    def __init__(self, bet, user_id, users_data, slots_data, save_users_callback, save_slots_callback):
+    def __init__(self, interaction, bet, mise_id, slots_data, save_slots_callback):
         super().__init__(timeout=60)
+        self.interaction = interaction
         self.bet = bet
-        self.user_id = str(user_id)
-        self.users_data = users_data
+        self.mise_id = mise_id
+        self.user_id = str(interaction.user.id)
         self.slots_data = slots_data
-        self.save_users = save_users_callback
         self.save_slots = save_slots_callback
         self.reels = [None, None, None]
-        self.spinning = False
         self.multiplier_symbol = None
         self.multiplier_value = 1
-    
+
+    def tirer(self):
+        """Tire les rouleaux et règle la partie. Retourne (gain, type, jackpot, messages)."""
+        bonus = get_time_bonus(get_time_period()[0])
+        self.multiplier_symbol, self.multiplier_value = check_multiplier()
+        self.reels = [get_weighted_symbol() for _ in range(3)]
+        win_amount, win_type = calculate_win(self.reels, self.bet, self.multiplier_value * bonus["slots_multiplier"])
+
+        jackpot_won = self.reels[0] == self.reels[1] == self.reels[2] == "7️⃣"
+        cagnotte = self.slots_data.get("jackpot", 0)
+        if jackpot_won:
+            part = int(cagnotte * min(1, self.bet / MISE_JACKPOT_COMPLET))
+            win_amount += part
+            self.slots_data["jackpot"] = cagnotte - part
+        else:
+            self.slots_data["jackpot"] = cagnotte + self.bet // 20
+        self.save_slots()
+
+        notes = progression.regler_partie(self.user_id, self.bet, win_amount, "slots_luck")
+        return win_amount, win_type, jackpot_won, notes
+
     @discord.ui.button(label="🎰 SPIN", style=discord.ButtonStyle.success, custom_id="spin")
     async def spin_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if str(interaction.user.id) != self.user_id:
             await interaction.response.send_message("❌ Ce n'est pas votre machine !", ephemeral=True)
             return
-        
-        if self.spinning:
+        if not core.mises.cloturer(self.mise_id):
             await interaction.response.send_message("❌ La machine tourne déjà !", ephemeral=True)
             return
-        
-        self.spinning = True
-        button.disabled = True
-        
-        self.multiplier_symbol, self.multiplier_value = check_multiplier()
-        
-        await self.animate_spin(interaction)
-        
-        win_amount, win_type = calculate_win(self.reels, self.bet, self.multiplier_value)
-        
-        jackpot_won = False
-        if self.reels[0] == self.reels[1] == self.reels[2] == "7️⃣":
-            jackpot_won = True
-            jackpot_amount = self.slots_data.get("jackpot", 0)
-            win_amount += jackpot_amount
-            self.slots_data["jackpot"] = 0
-        else:
-            self.slots_data["jackpot"] = self.slots_data.get("jackpot", 0) + max(1, self.bet // 10)
-        
+        self.stop()
+
+        # Tout est réglé avant l'animation : une coupure pendant celle-ci ne fait rien perdre
+        win_amount, win_type, jackpot_won, notes = self.tirer()
+        # L'attente commence à la fin de l'animation (environ 4 secondes)
+        set_cooldown(self.user_id, "slots", datetime.now() + timedelta(seconds=14))
         near_win, near_symbol = is_near_win(self.reels)
-        
-        if win_amount > 0:
-            self.users_data[self.user_id]["pieces"] += win_amount
-        
-        self.save_users()
-        self.save_slots()
-        
-        # Cooldown de 10s — démarre ici, une fois l'action précédente (le spin) totalement terminée
-        set_cooldown(self.user_id, "slots", datetime.now() + timedelta(seconds=10))
-        
         embed = self.create_result_embed(win_amount, win_type, jackpot_won, near_win, near_symbol)
-        
+        progression.ajouter_notes(embed, notes)
+
+        await self.animate_spin(interaction)
         await interaction.edit_original_response(embed=embed, view=None)
-    
+
+    async def on_timeout(self):
+        if core.mises.rembourser(self.mise_id):
+            try:
+                await self.interaction.edit_original_response(
+                    content="⌛ Machine abandonnée : votre mise vous a été rendue.", embed=None, view=None)
+            except discord.HTTPException:
+                pass
+
     async def animate_spin(self, interaction):
         """Animation de rotation des rouleaux"""
         period, emoji = get_time_period()
         bonus = get_time_bonus(period)
-        
-        # Phase 1 : Démarrage
+
         embed = discord.Embed(
             title="🎰 MACHINE À SOUS 🎰",
             description="```\n🎲 🎲 🎲\n```\n*CLING CLING CLING*",
             color=discord.Color.blue()
         )
         embed.add_field(name=f"{emoji} {bonus['name']}", value=f"Multiplicateur: x{bonus['slots_multiplier']}", inline=False)
-        await interaction.response.edit_message(embed=embed)
+        await interaction.response.edit_message(embed=embed, view=None)
         await asyncio.sleep(0.8)
-        
-        # Phase 2-4 : Rotation des rouleaux
+
         for i in range(3):
-            self.reels[i] = get_weighted_symbol()
-            
-            display = ["❓", "❓", "❓"]
-            for j in range(i + 1):
-                display[j] = self.reels[j]
-            
+            display = [self.reels[j] if j <= i else "❓" for j in range(3)]
             mult_text = f"\n{self.multiplier_symbol} **MULTIPLICATEUR x{self.multiplier_value}** {self.multiplier_symbol}" if self.multiplier_symbol and i == 0 else ""
-            
             embed = discord.Embed(
                 title="🎰 MACHINE À SOUS 🎰",
                 description=f"```\n{display[0]} {display[1]} {display[2]}\n```\n*{'DING! ' * (i+1)}*{mult_text}",
                 color=discord.Color.gold()
             )
             embed.add_field(name=f"{emoji} {bonus['name']}", value=f"Multiplicateur: x{bonus['slots_multiplier']}", inline=False)
-            
             await interaction.edit_original_response(embed=embed)
             await asyncio.sleep(1.0)
-        
-        period_mult = bonus["slots_multiplier"]
-        if period_mult != 1.0:
-            self.multiplier_value *= period_mult
-    
+
     def create_result_embed(self, win_amount, win_type, jackpot_won, near_win, near_symbol):
         """Crée l'embed du résultat final"""
         period, emoji = get_time_period()
@@ -247,7 +245,7 @@ class SlotsView(discord.ui.View):
                 title_emoji = "✅"
                 status = "PAIRE GAGNANTE"
             
-            mult_text = f"\n{self.multiplier_symbol} Multiplicateur x{self.multiplier_value:.1f} appliqué !" if self.multiplier_value > 1 else ""
+            mult_text = f"\n{self.multiplier_symbol} Multiplicateur x{self.multiplier_value} appliqué !" if self.multiplier_value > 1 else ""
             
             embed = discord.Embed(
                 title=f"🎰 {title_emoji} {status} {title_emoji} 🎰",
@@ -256,7 +254,7 @@ class SlotsView(discord.ui.View):
             )
             embed.add_field(
                 name="💰 Gains",
-                value=f"**+{win_amount} pièces**{mult_text}",
+                value=f"**{win_amount} pièces** pour {self.bet} misées{mult_text}",
                 inline=False
             )
         
@@ -286,7 +284,7 @@ class SlotsView(discord.ui.View):
         
         embed.add_field(
             name="💵 Solde",
-            value=f"{self.users_data[self.user_id]['pieces']} pièces",
+            value=f"{core.users_data[self.user_id]['pieces']} pièces",
             inline=True
         )
         
@@ -309,25 +307,18 @@ class SlotsView(discord.ui.View):
 
 async def setup_slots_and_time(bot, users_data, save_users_callback):
     
-    slots_data = {}
-    if os.path.exists(SLOTS_FILE):
-        with open(SLOTS_FILE, 'r', encoding='utf-8') as f:
-            slots_data = json.load(f)
-    
-    if "jackpot" not in slots_data:
-        slots_data["jackpot"] = 100  # Jackpot de départ
-    
+    slots_data = load_data(SLOTS_FILE)
+    slots_data.setdefault("jackpot", 100)  # Jackpot de départ
+
     def save_slots():
-        os.makedirs(os.path.dirname(SLOTS_FILE), exist_ok=True)
-        with open(SLOTS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(slots_data, f, indent=4)
-    
+        save_data(SLOTS_FILE, slots_data)
+
     @bot.tree.command(name="machine_a_sous", description="Jouer à la machine à sous (avec jackpot progressif)")
     @app_commands.describe(mise="Montant de votre mise")
     async def slots_cmd(interaction: discord.Interaction, mise: int):
         user_id = str(interaction.user.id)
         
-        # Cooldown 5s — démarre uniquement quand le spin précédent est totalement terminé (voir spin_button)
+        # Cooldown 10s — démarre uniquement quand le spin précédent est totalement terminé (voir spin_button)
         dispo, time_left_s = check_cooldown(user_id, "slots")
         if not dispo:
             await interaction.response.send_message(
@@ -351,10 +342,8 @@ async def setup_slots_and_time(bot, users_data, save_users_callback):
             )
             return
         
-        users_data[user_id]["pieces"] -= mise
-        save_users_callback()
-        
-        view = SlotsView(mise, interaction.user.id, users_data, slots_data, save_users_callback, save_slots)
+        mise_id = core.mises.bloquer(user_id, mise)
+        view = SlotsView(interaction, mise, mise_id, slots_data, save_slots)
         
         period, emoji = get_time_period()
         bonus = get_time_bonus(period)
@@ -371,12 +360,12 @@ async def setup_slots_and_time(bot, users_data, save_users_callback):
         )
         embed.add_field(
             name="🎰 Jackpot progressif",
-            value=f"**{slots_data.get('jackpot', 0)} pièces**\n*(Triple 7️⃣ pour gagner !)*",
+            value=f"**{slots_data.get('jackpot', 0)} pièces**\n*(Triple 7️⃣ pour gagner, en entier dès {MISE_JACKPOT_COMPLET} pièces misées)*",
             inline=False
         )
         embed.add_field(
             name="💡 Symboles",
-            value="🍒 x2 | 🍋 x3 | 🔔 x5 | 💎 x10\n🎰 x25 | 7️⃣ x50 | 👑 x100",
+            value="**Triple :** 🍒 x2 | 🍋 x3 | 🔔 x5 | 💎 x10 | 🎰 x25 | 7️⃣ x50 | 👑 x100\n**Paire côte à côte :** 15% du triple",
             inline=False
         )
         
@@ -437,9 +426,9 @@ async def setup_slots_and_time(bot, users_data, save_users_callback):
         
         embed.add_field(
             name="📅 Cycle complet",
-            value="🌅 **Aube** (6h-8h) : Slots +25%, Tickets -10%\n"
+            value="🌅 **Aube** (6h-8h) : Slots +10%, Tickets -10%\n"
                   "☀️ **Jour** (8h-18h) : Work +30%\n"
-                  "🌆 **Crépuscule** (18h-20h) : HAPPY HOUR ! Slots +50%, Tickets -15%\n"
+                  "🌆 **Crépuscule** (18h-20h) : HAPPY HOUR ! Slots +20%, Tickets -15%\n"
                   "🌙 **Nuit** (20h-6h) : Crime +50%",
             inline=False
         )

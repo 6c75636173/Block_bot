@@ -11,6 +11,20 @@ def is_admin(interaction: discord.Interaction) -> bool:
     return interaction.guild is not None and interaction.user.guild_permissions.administrator
 
 
+def refus_hierarchie(interaction: discord.Interaction, membre: discord.Member):
+    """Message d'erreur si le modérateur ou le bot ne peut pas agir sur ce membre, sinon None."""
+    guild = interaction.guild
+    if membre.id == interaction.user.id:
+        return "❌ Vous ne pouvez pas faire ça sur vous-même !"
+    if membre.id == guild.owner_id:
+        return "❌ Impossible d'agir sur le propriétaire du serveur !"
+    if interaction.user.id != guild.owner_id and membre.top_role >= interaction.user.top_role:
+        return "❌ Ce membre a un rôle égal ou supérieur au vôtre !"
+    if membre.top_role >= guild.me.top_role:
+        return "❌ Mon rôle est trop bas pour agir sur ce membre."
+    return None
+
+
 class ConfirmDangerView(discord.ui.View):
     """Confirmation générique pour une action destructive/irréversible."""
     def __init__(self, author_id: int):

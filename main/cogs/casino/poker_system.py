@@ -3,6 +3,8 @@ from discord import app_commands
 import random
 from collections import Counter
 
+import core
+
 SUITS = ["♠️", "♥️", "♦️", "♣️"]
 RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
 RANK_VALUES = {r: i for i, r in enumerate(RANKS, 2)}
@@ -20,6 +22,8 @@ class PokerGame:
         self.pot = buy_in * 2
         self.current_phase = "preflop"  # preflop, flop, turn, river, showdown
         self.buy_in = buy_in
+        self.mise_ids = []
+        self.checks = set()  # joueurs ayant validé la phase en cours
         
     def create_deck(self):
         deck = [(rank, suit) for suit in SUITS for rank in RANKS]
@@ -55,7 +59,7 @@ class PokerGame:
         
         for combo in combinations(cards, 5):
             rank = self.evaluate_5_cards(list(combo))
-            if rank[0] > best_hand[0]:
+            if rank > best_hand:
                 best_hand = rank
         
         return best_hand
@@ -171,7 +175,7 @@ async def setup_poker(bot, users_data, save_users_callback):
             )
             return
         
-        if opponent_id not in users_data or users_data[opponent_id]["pieces"] < mise:
+        if users_data[opponent_id]["pieces"] < mise:
             await interaction.response.send_message(
                 f"❌ {adversaire.display_name} n'a pas assez de pièces !",
                 ephemeral=True
@@ -196,22 +200,38 @@ async def setup_poker(bot, users_data, save_users_callback):
                     await btn_interaction.response.send_message("❌ Ce défi ne vous concerne pas !", ephemeral=True)
                     return
                 
-                users_data[user_id]["pieces"] -= mise
-                users_data[opponent_id]["pieces"] -= mise
-                save_users_callback()
-                
+                if user_id in active_games or opponent_id in active_games:
+                    await btn_interaction.response.send_message("❌ L'un de vous est déjà en partie !", ephemeral=True)
+                    return
+
+                # Les soldes ont pu changer depuis le défi
+                for joueur in (user_id, opponent_id):
+                    mise_id = core.mises.bloquer(joueur, mise)
+                    if mise_id is None:
+                        for deja_bloquee in game.mise_ids:
+                            core.mises.rembourser(deja_bloquee)
+                        self.stop()
+                        await btn_interaction.response.edit_message(
+                            content=f"❌ Partie annulée : {game.players[joueur]['name']} n'a plus assez de pièces.",
+                            embed=None, view=None)
+                        return
+                    game.mise_ids.append(mise_id)
+
+                self.stop()
                 game.deal_hand()
                 active_games[user_id] = game
                 active_games[opponent_id] = game
-                
-                await start_poker_game(btn_interaction, game, user_id, opponent_id)
-            
+                view = PokerView(interaction, game, user_id, opponent_id)
+                await btn_interaction.response.edit_message(
+                    content=None, embed=create_poker_embed(game, user_id, opponent_id), view=view)
+
             @discord.ui.button(label="❌ Refuser", style=discord.ButtonStyle.danger)
             async def refuse(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 if btn_interaction.user.id != adversaire.id:
                     await btn_interaction.response.send_message("❌ Ce défi ne vous concerne pas !", ephemeral=True)
                     return
                 
+                self.stop()
                 await btn_interaction.response.edit_message(
                     content=f"❌ {adversaire.mention} a refusé le défi !",
                     embed=None,
@@ -227,13 +247,6 @@ async def setup_poker(bot, users_data, save_users_callback):
         embed.add_field(name="🏆 Pot total", value=f"{mise * 2} pièces", inline=True)
         
         await interaction.response.send_message(content=adversaire.mention, embed=embed, view=AcceptView())
-
-async def start_poker_game(interaction, game, p1_id, p2_id):
-    """Lance la partie de poker"""
-    embed = create_poker_embed(game, p1_id, p2_id)
-    view = create_poker_view(game, p1_id, p2_id)
-    
-    await interaction.response.edit_message(content=None, embed=embed, view=view)
 
 def create_poker_embed(game, p1_id, p2_id):
     """Crée l'embed du poker"""
@@ -262,141 +275,142 @@ def create_poker_embed(game, p1_id, p2_id):
     
     # Joueurs (sans montrer les cartes avant showdown)
     if game.current_phase != "showdown":
-        status1 = "❌ FOLD" if p1["folded"] else "✅"
-        status2 = "❌ FOLD" if p2["folded"] else "✅"
+        status1 = "✅" if p1_id in game.checks else "⏳"
+        status2 = "✅" if p2_id in game.checks else "⏳"
         embed.add_field(name=f"{status1} {p1['name']}", value="🎴 🎴", inline=True)
         embed.add_field(name=f"{status2} {p2['name']}", value="🎴 🎴", inline=True)
     
+        embed.set_footer(text="Regardez vos cartes, puis faites chacun Check pour continuer")
+    
     return embed
 
-def create_poker_view(game, p1_id, p2_id):
-    """Crée les boutons de jeu"""
-    
-    class PokerView(discord.ui.View):
-        def __init__(self):
-            super().__init__(timeout=180)
-        
-        @discord.ui.button(label="✅ Check", style=discord.ButtonStyle.success)
-        async def check_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-            uid = str(interaction.user.id)
-            if uid not in [p1_id, p2_id]:
-                await interaction.response.send_message("❌ Vous n'êtes pas dans cette partie !", ephemeral=True)
-                return
-            
-            await next_phase(interaction, game, p1_id, p2_id)
-        
-        @discord.ui.button(label="❌ Fold", style=discord.ButtonStyle.danger)
-        async def fold_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-            uid = str(interaction.user.id)
-            if uid not in [p1_id, p2_id]:
-                await interaction.response.send_message("❌ Vous n'êtes pas dans cette partie !", ephemeral=True)
-                return
-            
-            game.players[uid]["folded"] = True
-            winner_id = p2_id if uid == p1_id else p1_id
-            
-            await end_game(interaction, game, winner_id, p1_id, p2_id, fold=True)
-    
-    return PokerView()
+class PokerView(discord.ui.View):
+    """Une seule vue pour toute la partie. Après 3 minutes sans action, elle s'arrête."""
 
-async def next_phase(interaction, game, p1_id, p2_id):
-    """Passe à la phase suivante du poker"""
-    if game.current_phase == "preflop":
-        game.deal_flop()
-    elif game.current_phase == "flop":
-        game.deal_turn()
-    elif game.current_phase == "turn":
-        game.deal_river()
-    elif game.current_phase == "river":
-        game.current_phase = "showdown"
-        await showdown(interaction, game, p1_id, p2_id)
-        return
-    
-    embed = create_poker_embed(game, p1_id, p2_id)
-    view = create_poker_view(game, p1_id, p2_id)
-    
-    await interaction.response.edit_message(embed=embed, view=view)
+    def __init__(self, interaction, game, p1_id, p2_id):
+        super().__init__(timeout=180)
+        self.interaction = interaction
+        self.message = None
+        self.game = game
+        self.p1_id = p1_id
+        self.p2_id = p2_id
 
-async def showdown(interaction, game, p1_id, p2_id):
-    """Révèle les cartes et détermine le gagnant"""
-    p1_cards = game.players[p1_id]["hand"] + game.community_cards
-    p2_cards = game.players[p2_id]["hand"] + game.community_cards
-    
-    p1_rank = game.get_hand_rank(p1_cards)
-    p2_rank = game.get_hand_rank(p2_cards)
-    
-    if p1_rank > p2_rank:
-        winner_id = p1_id
-    elif p2_rank > p1_rank:
-        winner_id = p2_id
+    async def interaction_check(self, interaction: discord.Interaction):
+        self.message = interaction.message
+        if str(interaction.user.id) not in (self.p1_id, self.p2_id):
+            await interaction.response.send_message("❌ Vous n'êtes pas dans cette partie !", ephemeral=True)
+            return False
+        if self.is_finished():
+            await interaction.response.send_message("❌ La partie est terminée !", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Voir mes cartes", style=discord.ButtonStyle.primary, emoji="👀")
+    async def cards_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        main = self.game.players[str(interaction.user.id)]["hand"]
+        cartes = " ".join(self.game.format_card(c) for c in main)
+        texte = f"🎴 Votre main : **{cartes}**"
+        if self.game.community_cards:
+            rang = self.game.get_hand_rank(main + self.game.community_cards)
+            texte += f"\nPour l'instant : **{self.game.get_hand_name(rang[0])}**"
+        await interaction.response.send_message(texte, ephemeral=True)
+
+    @discord.ui.button(label="✅ Check", style=discord.ButtonStyle.success)
+    async def check_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        game = self.game
+        uid = str(interaction.user.id)
+        if uid in game.checks:
+            await interaction.response.send_message("⏳ C'est à votre adversaire de jouer.", ephemeral=True)
+            return
+        game.checks.add(uid)
+
+        if len(game.checks) == 2:
+            game.checks.clear()
+            if game.current_phase == "preflop":
+                game.deal_flop()
+            elif game.current_phase == "flop":
+                game.deal_turn()
+            elif game.current_phase == "turn":
+                game.deal_river()
+            else:
+                self.stop()
+                game.current_phase = "showdown"
+                await interaction.response.edit_message(embed=showdown(game, self.p1_id, self.p2_id), view=None)
+                return
+        await interaction.response.edit_message(embed=create_poker_embed(game, self.p1_id, self.p2_id), view=self)
+
+    @discord.ui.button(label="❌ Fold", style=discord.ButtonStyle.danger)
+    async def fold_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.stop()
+        uid = str(interaction.user.id)
+        self.game.players[uid]["folded"] = True
+        winner_id = self.p2_id if uid == self.p1_id else self.p1_id
+        embed = end_game(self.game, winner_id, self.p1_id, self.p2_id, fold=True)
+        await interaction.response.edit_message(embed=embed, view=None)
+
+    async def on_timeout(self):
+        if len(self.game.checks) == 1:
+            # Un seul joueur attend l'autre : l'absent perd, sinon il suffirait de ne plus
+            # répondre pour récupérer sa mise avec une mauvaise main
+            winner_id = next(iter(self.game.checks))
+            embed = end_game(self.game, winner_id, self.p1_id, self.p2_id, fold=True)
+            texte = "⌛ Temps écoulé."
+        else:
+            for uid in (self.p1_id, self.p2_id):
+                active_games.pop(uid, None)
+            for mise_id in self.game.mise_ids:
+                core.mises.rembourser(mise_id)
+            embed = None
+            texte = "⌛ Partie abandonnée : les mises ont été rendues."
+        try:
+            if self.message:
+                await self.message.edit(content=texte, embed=embed, view=None)
+            else:
+                await self.interaction.edit_original_response(content=texte, embed=embed, view=None)
+        except discord.HTTPException:
+            pass
+
+
+def showdown(game, p1_id, p2_id):
+    """Compare les mains, règle la partie et retourne l'embed de fin"""
+    p1_rank = game.get_hand_rank(game.players[p1_id]["hand"] + game.community_cards)
+    p2_rank = game.get_hand_rank(game.players[p2_id]["hand"] + game.community_cards)
+    if p1_rank == p2_rank:
+        winner_id = None
     else:
-        winner_id = None  # Égalité
-    
-    await end_game(interaction, game, winner_id, p1_id, p2_id, p1_rank, p2_rank)
+        winner_id = p1_id if p1_rank > p2_rank else p2_id
+    return end_game(game, winner_id, p1_id, p2_id, p1_rank, p2_rank)
 
-async def end_game(interaction, game, winner_id, p1_id, p2_id, p1_rank=None, p2_rank=None, fold=False):
-    """Termine la partie"""
-    from block_bot import users_data, save_data, USERS_FILE
-    
-    if p1_id in active_games:
-        del active_games[p1_id]
-    if p2_id in active_games:
-        del active_games[p2_id]
-    
-    p1_name = game.players[p1_id]["name"]
-    p2_name = game.players[p2_id]["name"]
-    
-    embed = discord.Embed(
-        title="🏆 FIN DE PARTIE",
-        color=discord.Color.gold()
-    )
-    
+
+def end_game(game, winner_id, p1_id, p2_id, p1_rank=None, p2_rank=None, fold=False):
+    """Verse le pot, libère les joueurs et retourne l'embed de fin"""
+    active_games.pop(p1_id, None)
+    active_games.pop(p2_id, None)
+    for mise_id in game.mise_ids:
+        core.mises.cloturer(mise_id)
+    if winner_id:
+        core.users_data[winner_id]["pieces"] += game.pot
+    else:
+        for uid in (p1_id, p2_id):
+            core.users_data[uid]["pieces"] += game.pot // 2
+    core.save_users(p1_id, p2_id)
+
+    embed = discord.Embed(title="🏆 FIN DE PARTIE", color=discord.Color.gold())
     if game.community_cards:
-        cards_display = " ".join([game.format_card(c) for c in game.community_cards])
-        embed.add_field(name="🎴 Table", value=cards_display, inline=False)
-    
-    p1_hand = " ".join([game.format_card(c) for c in game.players[p1_id]["hand"]])
-    p2_hand = " ".join([game.format_card(c) for c in game.players[p2_id]["hand"]])
-    
+        embed.add_field(name="🎴 Table", value=" ".join(game.format_card(c) for c in game.community_cards), inline=False)
+
     if fold:
-        folder = p1_name if game.players[p1_id]["folded"] else p2_name
-        embed.description = f"❌ **{folder}** a abandonné !"
-        embed.add_field(name=f"🎴 {p1_name}", value=p1_hand, inline=True)
-        embed.add_field(name=f"🎴 {p2_name}", value=p2_hand, inline=True)
+        perdant = p2_id if winner_id == p1_id else p1_id
+        embed.description = f"❌ **{game.players[perdant]['name']}** a abandonné !\n🎉 **{game.players[winner_id]['name']}** remporte {game.pot} pièces !"
     elif winner_id:
-        winner_name = game.players[winner_id]["name"]
-        winner_hand_name = game.get_hand_name(p1_rank[0] if winner_id == p1_id else p2_rank[0])
-        
-        embed.description = f"🎉 **{winner_name}** remporte {game.pot} pièces avec **{winner_hand_name}** !"
-        embed.add_field(
-            name=f"🎴 {p1_name}",
-            value=f"{p1_hand}\n{game.get_hand_name(p1_rank[0])}",
-            inline=True
-        )
-        embed.add_field(
-            name=f"🎴 {p2_name}",
-            value=f"{p2_hand}\n{game.get_hand_name(p2_rank[0])}",
-            inline=True
-        )
-        
-        users_data[winner_id]["pieces"] += game.pot
-        save_data(USERS_FILE, users_data)
+        rang = p1_rank if winner_id == p1_id else p2_rank
+        embed.description = f"🎉 **{game.players[winner_id]['name']}** remporte {game.pot} pièces avec **{game.get_hand_name(rang[0])}** !"
     else:
         embed.description = "🤝 Égalité ! Le pot est partagé."
-        split = game.pot // 2
-        users_data[p1_id]["pieces"] += split
-        users_data[p2_id]["pieces"] += split
-        save_data(USERS_FILE, users_data)
-        
-        embed.add_field(
-            name=f"🎴 {p1_name}",
-            value=f"{p1_hand}\n{game.get_hand_name(p1_rank[0])}",
-            inline=True
-        )
-        embed.add_field(
-            name=f"🎴 {p2_name}",
-            value=f"{p2_hand}\n{game.get_hand_name(p2_rank[0])}",
-            inline=True
-        )
-    
-    await interaction.response.edit_message(embed=embed, view=None)
+
+    for uid, rang in ((p1_id, p1_rank), (p2_id, p2_rank)):
+        main = " ".join(game.format_card(c) for c in game.players[uid]["hand"])
+        if rang:
+            main += f"\n{game.get_hand_name(rang[0])}"
+        embed.add_field(name=f"🎴 {game.players[uid]['name']}", value=main, inline=True)
+    return embed

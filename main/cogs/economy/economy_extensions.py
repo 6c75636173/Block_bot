@@ -1,94 +1,36 @@
 """
 Extensions avancées pour le bot Discord
-Mariage, Gangs, Classements, Achievements, Work, Crime, Heist, Trade, Duel
+Mariage, Gangs, Succès, Travail, Crime, Braquage, Échange, Duel
 """
 
 import discord
 from discord import app_commands
 import random
 from datetime import datetime, timedelta
-import json
-import os
 
-from utils import check_cooldown, set_cooldown  # cooldowns persistants — voir utils.py
+import core
+from items_system import duree_cooldown
+from progression import (
+    ACHIEVEMENT_LIST, MARRIAGES_FILE, achievements, ajouter_notes, check_achievement, crediter_gain,
+    marriages, progresser, update_game_stats, verifier_succes,
+)
+from utils import check_cooldown, load_data, save_data, set_cooldown
 
-# ========== FICHIERS DE DONNÉES ==========
-DATA_DIR = "bot_data"
-MARRIAGES_FILE = f"{DATA_DIR}/marriages.json"
-GANGS_FILE = f"{DATA_DIR}/gangs.json"
-STATS_FILE = f"{DATA_DIR}/game_stats.json"
-ACHIEVEMENTS_FILE = f"{DATA_DIR}/achievements.json"
-COOLDOWNS_FILE = f"{DATA_DIR}/cooldowns.json"
+GANGS_FILE = "bot_data/gangs.json"
 
-def load_data(file_path, default=None):
-    if default is None:
-        default = {}
-    if os.path.exists(file_path):
-        with open(file_path, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return default
-
-def save_data(file_path, data):
-    with open(file_path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
-
-marriages = load_data(MARRIAGES_FILE)  # {user_id: partner_id}
 gangs = load_data(GANGS_FILE)  # {gang_id: {"name": str, "leader": user_id, "members": [], "bank": int}}
-game_stats = load_data(STATS_FILE)  # {user_id: {"casino_wins": int, "casino_losses": int, "total_bet": int, "total_won": int, "total_lost": int}}
-achievements = load_data(ACHIEVEMENTS_FILE)  # {user_id: [achievement_ids]}
-cooldowns = load_data(COOLDOWNS_FILE)  # {user_id: {"work": timestamp, "crime": timestamp, "heist": timestamp}}
 
-# ========== DÉFINITION DES ACHIEVEMENTS ==========
-ACHIEVEMENT_LIST = {
-    "first_blood": {"name": "🩸 First Blood", "description": "Perds vos premiers 100 pièces au casino", "reward": 50},
-    "gambler": {"name": "🎰 Gambler", "description": "Joue 100 parties au casino", "reward": 500},
-    "high_roller": {"name": "💎 High Roller", "description": "Mise 10000 pièces en une seule partie", "reward": 1000},
-    "lucky_streak": {"name": "🍀 Lucky Streak", "description": "Gagne 10 parties de casino d'affilée", "reward": 2000},
-    "broke": {"name": "💸 Broke", "description": "Tombe à 0 pièces", "reward": 100},
-    "millionaire": {"name": "💰 Millionaire", "description": "Atteins 10000 pièces", "reward": 500},
-    "married": {"name": "💑 Married", "description": "Marie-vous avec quelqu'un", "reward": 300},
-    "divorced": {"name": "💔 Divorced", "description": "Divorce (triste...)", "reward": 100},
-    "gang_leader": {"name": "👑 Gang Leader", "description": "Crée un gang", "reward": 500},
-    "worker": {"name": "👷 Worker", "description": "Travaille 50 fois", "reward": 1000},
-    "criminal": {"name": "🔫 Criminal", "description": "Commets 20 crimes", "reward": 800},
-    "heist_master": {"name": "🏦 Heist Master", "description": "Réussis 10 braquages", "reward": 1500},
-}
 
-def check_achievement(user_id, achievement_id, users_data):
-    """Vérifie et débloque un achievement"""
-    user_id = str(user_id)
-    if user_id not in achievements:
-        achievements[user_id] = []
-    
-    if achievement_id not in achievements[user_id]:
-        achievements[user_id].append(achievement_id)
-        save_data(ACHIEVEMENTS_FILE, achievements)
-        
-        achievement = ACHIEVEMENT_LIST[achievement_id]
-        users_data[user_id]["pieces"] += achievement["reward"]
-        
-        return True, achievement
-    return False, None
+def gang_de(user_id):
+    """Le gang dont ce joueur est membre, ou None."""
+    return next((g for g in gangs.values() if user_id in g["members"] or user_id == g["leader"]), None)
 
-def update_game_stats(user_id, stat_type, amount=1):
-    """Met à jour les statistiques de jeu"""
-    user_id = str(user_id)
-    if user_id not in game_stats:
-        game_stats[user_id] = {
-            "casino_wins": 0,
-            "casino_losses": 0,
-            "total_bet": 0,
-            "total_won": 0,
-            "total_lost": 0,
-            "casino_plays": 0,
-            "work_count": 0,
-            "crime_count": 0,
-            "heist_count": 0,
-            "current_streak": 0
-        }
-    
-    game_stats[user_id][stat_type] += amount
-    save_data(STATS_FILE, game_stats)
+
+def format_duree(secondes):
+    minutes = round(secondes / 60)
+    heures, minutes = divmod(minutes, 60)
+    return " ".join(x for x in (f"{heures}h" if heures else "", f"{minutes}min" if minutes or not heures else "") if x)
+
 
 # ========== SYSTÈME DE MARIAGE ==========
 
@@ -108,7 +50,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
             return
         
         if user_id in marriages:
-            current_partner = await bot.fetch_user(int(marriages[user_id]))
+            current_partner = await core.get_display_user(interaction, int(marriages[user_id]))
             await interaction.response.send_message(f"❌ Vous êtes déjà marié(e) avec {current_partner.mention} !", ephemeral=True)
             return
         
@@ -118,7 +60,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
         
         embed = discord.Embed(
             title="💍 Demande en mariage",
-            description=f"{interaction.user.mention} demande {personne.mention} en mariage !\n\n💕 Acceptez-vous de partager vos gains et pertes ?",
+            description=f"{interaction.user.mention} demande {personne.mention} en mariage !\n\n💕 Acceptez-vous de partager vos gains ?",
             color=discord.Color.pink()
         )
         
@@ -132,22 +74,27 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
                     await button_interaction.response.send_message("❌ Ce n'est pas votre demande !", ephemeral=True)
                     return
                 
+                if user_id in marriages or partner_id in marriages:
+                    await button_interaction.response.edit_message(
+                        content="❌ L'un de vous s'est marié entre-temps.", embed=None, view=None)
+                    return
+
                 marriages[user_id] = partner_id
                 marriages[partner_id] = user_id
                 save_data(MARRIAGES_FILE, marriages)
                 
-                unlocked1, achievement1 = check_achievement(user_id, "married", users_data)
-                unlocked2, achievement2 = check_achievement(partner_id, "married", users_data)
+                unlocked1, achievement1 = check_achievement(user_id, "married")
+                unlocked2, achievement2 = check_achievement(partner_id, "married")
                 save_users_data()
                 
                 accept_embed = discord.Embed(
                     title="💑 Mariage célébré !",
-                    description=f"🎉 {interaction.user.mention} et {personne.mention} sont maintenant mariés !\n\n💰 Vous partagez désormais 10% de vos gains !",
+                    description=f"🎉 {interaction.user.mention} et {personne.mention} sont maintenant mariés !\n\n💰 10% des gains de chacun (casino, travail, crime, braquage) vont désormais à l'autre !",
                     color=discord.Color.green()
                 )
                 
                 if unlocked1 or unlocked2:
-                    accept_embed.add_field(name="🏆 Achievement débloqué !", value=f"**{ACHIEVEMENT_LIST['married']['name']}** - +{ACHIEVEMENT_LIST['married']['reward']} pièces")
+                    accept_embed.add_field(name="🏆 Succès débloqué !", value=f"**{ACHIEVEMENT_LIST['married']['name']}** - +{ACHIEVEMENT_LIST['married']['reward']} pièces")
                 
                 await button_interaction.response.edit_message(embed=accept_embed, view=None)
             
@@ -177,13 +124,16 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
             return
         
         partner_id = marriages[user_id]
-        partner = await bot.fetch_user(int(partner_id))
+        partner = await core.get_display_user(interaction, int(partner_id))
+        if marriages.get(user_id) != partner_id:
+            await interaction.response.send_message("❌ Vous n'êtes plus marié(e) !", ephemeral=True)
+            return
         
         del marriages[user_id]
         del marriages[partner_id]
         save_data(MARRIAGES_FILE, marriages)
         
-        unlocked, achievement = check_achievement(user_id, "divorced", users_data)
+        unlocked, achievement = check_achievement(user_id, "divorced")
         save_users_data()
         
         embed = discord.Embed(
@@ -193,7 +143,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
         )
         
         if unlocked:
-            embed.add_field(name="🏆 Achievement débloqué", value=f"**{achievement['name']}** - +{achievement['reward']} pièces")
+            embed.add_field(name="🏆 Succès débloqué", value=f"**{achievement['name']}** - +{achievement['reward']} pièces")
         
         await interaction.response.send_message(embed=embed)
         
@@ -211,7 +161,7 @@ async def setup_marriage_commands(bot, users_data, save_users_data):
             await interaction.response.send_message(f"💔 {target.mention} n'est pas marié(e).", ephemeral=True)
             return
         
-        partner = await bot.fetch_user(int(marriages[user_id]))
+        partner = await core.get_display_user(interaction, int(marriages[user_id]))
         
         embed = discord.Embed(
             title="💑 Partenaire",
@@ -243,7 +193,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
             await interaction.response.send_message(f"❌ Créer un gang coûte {cost} pièces !", ephemeral=True)
             return
         
-        gang_id = str(len(gangs) + 1)
+        gang_id = str(max((int(i) for i in gangs), default=0) + 1)
         gangs[gang_id] = {
             "name": nom,
             "leader": user_id,
@@ -256,7 +206,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         save_data(GANGS_FILE, gangs)
         save_users_data()
         
-        unlocked, achievement = check_achievement(user_id, "gang_leader", users_data)
+        unlocked, achievement = check_achievement(user_id, "gang_leader")
         save_users_data()
         
         embed = discord.Embed(
@@ -268,7 +218,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         embed.add_field(name="Banque", value="0 pièces")
         
         if unlocked:
-            embed.add_field(name="🏆 Achievement", value=f"**{achievement['name']}** - +{achievement['reward']} pièces", inline=False)
+            embed.add_field(name="🏆 Succès", value=f"**{achievement['name']}** - +{achievement['reward']} pièces", inline=False)
         
         await interaction.response.send_message(embed=embed)
     
@@ -277,6 +227,10 @@ async def setup_gang_commands(bot, users_data, save_users_data):
     async def gang_invite(interaction: discord.Interaction, membre: discord.Member):
         user_id = str(interaction.user.id)
         target_id = str(membre.id)
+        
+        if membre.bot:
+            await interaction.response.send_message("❌ Vous ne pouvez pas inviter un bot !", ephemeral=True)
+            return
         
         user_gang = None
         for gang_id, gang_data in gangs.items():
@@ -309,6 +263,11 @@ async def setup_gang_commands(bot, users_data, save_users_data):
             async def accept(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != membre.id:
                     await button_interaction.response.send_message("❌ Ce n'est pas votre invitation !", ephemeral=True)
+                    return
+                
+                if gang_data not in gangs.values() or gang_de(target_id) is not None:
+                    await button_interaction.response.edit_message(
+                        content="❌ Cette invitation n'est plus valable.", embed=None, view=None)
                     return
                 
                 gang_data["members"].append(target_id)
@@ -429,11 +388,11 @@ async def setup_gang_commands(bot, users_data, save_users_data):
             await interaction.response.send_message("❌ Vous n'êtes pas dans un gang !", ephemeral=True)
             return
         
-        leader = await bot.fetch_user(int(user_gang["leader"]))
+        leader = await core.get_display_user(interaction, int(user_gang["leader"]))
         
         members_list = []
         for member_id in user_gang["members"]:
-            member = await bot.fetch_user(int(member_id))
+            member = await core.get_display_user(interaction, int(member_id))
             members_list.append(member.mention)
         
         embed = discord.Embed(
@@ -443,7 +402,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         embed.add_field(name="Leader", value=leader.mention, inline=True)
         embed.add_field(name="Membres", value=str(len(user_gang["members"])), inline=True)
         embed.add_field(name="Banque", value=f"💰 {user_gang['bank']} pièces", inline=True)
-        embed.add_field(name="Liste des membres", value="\n".join(members_list), inline=False)
+        embed.add_field(name="Liste des membres", value="\n".join(members_list)[:1024], inline=False)
         
         await interaction.response.send_message(embed=embed)
     
@@ -465,7 +424,7 @@ async def setup_gang_commands(bot, users_data, save_users_data):
         
         if user_gang["leader"] == user_id:
             await interaction.response.send_message(
-                "❌ Vous êtes le leader. Utilise `/gang dissoudre` pour dissoudre le gang, ou transmets le lead à un autre membre.",
+                "❌ Vous êtes le leader. Utilisez `/gang dissoudre` pour dissoudre le gang.",
                 ephemeral=True
             )
             return
@@ -512,21 +471,22 @@ async def setup_gang_commands(bot, users_data, save_users_data):
 
 # ========== CLASSEMENTS ==========
 # /richest, /gambler, /loser et /business_leaderboard ont été fusionnés dans
-# une seule commande /leaderboard [categorie] (voir addon_profil.py), qui lit
+# une seule commande /leaderboard [categorie] (voir profil.py), qui lit
 # directement `game_stats` de ce module et `business_data` de business_system.py.
 
 # ========== ACHIEVEMENTS ==========
 
-async def setup_achievement_commands(bot, users_data):
+async def setup_achievement_commands(bot):
     @bot.tree.command(name="succes", description="Affiche vos succès")
     async def achievements_cmd(interaction: discord.Interaction, membre: discord.Member = None):
         target = membre or interaction.user
         user_id = str(target.id)
+        verifier_succes(user_id)
         
         user_achievements = achievements.get(user_id, [])
         
         embed = discord.Embed(
-            title=f"🏆 Achievements de {target.display_name}",
+            title=f"🏆 Succès de {target.display_name}",
             description=f"**{len(user_achievements)}/{len(ACHIEVEMENT_LIST)}** débloqués",
             color=discord.Color.gold()
         )
@@ -580,16 +540,12 @@ async def setup_economy_commands(bot, users_data, save_users_data):
         base_earnings = random.randint(job["min"], job["max"])
         earnings = int(base_earnings * work_multiplier)
         
-        users_data[user_id]["pieces"] += earnings
-        update_game_stats(user_id, "work_count", 1)
-        save_users_data()
-        
-        if game_stats[user_id]["work_count"] >= 50:
-            unlocked, achievement = check_achievement(user_id, "worker", users_data)
-            if unlocked:
-                save_users_data()
-        
-        set_cooldown(user_id, "work", now + timedelta(hours=1))
+        attente = duree_cooldown(user_id, timedelta(hours=1))
+        set_cooldown(user_id, "work", now + attente)
+        _, notes = crediter_gain(user_id, earnings, "work_multiplier")
+        update_game_stats(user_id, "work_count")
+        progresser(user_id, "travail")
+        notes += verifier_succes(user_id)
         
         embed = discord.Embed(
             title=job["name"],
@@ -601,12 +557,13 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             bonus_amount = earnings - base_earnings
             embed.add_field(
                 name=f"{emoji} Bonus {bonus_data['name']}",
-                value=f"+{bonus_amount} pièces (x{work_multiplier})",
+                value=f"{bonus_amount:+d} pièces (x{work_multiplier})",
                 inline=False
             )
         
+        ajouter_notes(embed, notes)
         embed.add_field(name="Nouveau solde", value=f"💰 {users_data[user_id]['pieces']} pièces")
-        embed.set_footer(text="Vous pourrez retravailler dans 1 heure")
+        embed.set_footer(text=f"Vous pourrez retravailler dans {format_duree(attente.total_seconds())}")
         
         await interaction.response.send_message(embed=embed)
     
@@ -630,6 +587,8 @@ async def setup_economy_commands(bot, users_data, save_users_data):
         bonus_data = get_time_bonus(period)
         crime_multiplier = bonus_data["crime_bonus"]
         
+        attente = duree_cooldown(user_id, timedelta(minutes=30))
+        set_cooldown(user_id, "crime", now + attente)
         success = random.randint(1, 100) <= 40
         
         crimes = [
@@ -644,14 +603,9 @@ async def setup_economy_commands(bot, users_data, save_users_data):
         if success:
             base_earnings = random.randint(*crime_chosen["reward"])
             earnings = int(base_earnings * crime_multiplier)
-            users_data[user_id]["pieces"] += earnings
-            update_game_stats(user_id, "crime_count", 1)
-            save_users_data()
-            
-            if game_stats[user_id]["crime_count"] >= 20:
-                unlocked, achievement = check_achievement(user_id, "criminal", users_data)
-                if unlocked:
-                    save_users_data()
+            _, notes = crediter_gain(user_id, earnings, "crime_multiplier")
+            update_game_stats(user_id, "crime_count")
+            notes += verifier_succes(user_id)
             
             embed = discord.Embed(
                 title=f"✅ {crime_chosen['name']} réussi !",
@@ -663,14 +617,15 @@ async def setup_economy_commands(bot, users_data, save_users_data):
                 bonus_amount = earnings - base_earnings
                 embed.add_field(
                     name=f"{emoji} Bonus {bonus_data['name']}",
-                    value=f"+{bonus_amount} pièces (x{crime_multiplier})",
+                    value=f"{bonus_amount:+d} pièces (x{crime_multiplier})",
                     inline=False
                 )
             
+            ajouter_notes(embed, notes)
             embed.add_field(name="Nouveau solde", value=f"💰 {users_data[user_id]['pieces']} pièces")
         else:
-            penalty = random.randint(*crime_chosen["penalty"])
-            users_data[user_id]["pieces"] = max(0, users_data[user_id]["pieces"] - penalty)
+            penalty = min(random.randint(*crime_chosen["penalty"]), users_data[user_id]["pieces"])
+            users_data[user_id]["pieces"] -= penalty
             save_users_data()
             
             embed = discord.Embed(
@@ -680,8 +635,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             )
             embed.add_field(name="Nouveau solde", value=f"💰 {users_data[user_id]['pieces']} pièces")
         
-        set_cooldown(user_id, "crime", now + timedelta(minutes=30))
-        embed.set_footer(text="Prochain crime dans 30 minutes")
+        embed.set_footer(text=f"Prochain crime dans {format_duree(attente.total_seconds())}")
         
         await interaction.response.send_message(embed=embed)
     
@@ -777,9 +731,17 @@ async def setup_economy_commands(bot, users_data, save_users_data):
 
                 if self.all_decided():
                     if self.all_accepted():
+                        if not check_cooldown(user_id, "heist")[0]:
+                            # Plusieurs invitations pouvaient être ouvertes en même temps
+                            await button_interaction.response.edit_message(
+                                content="❌ Un braquage vient déjà d'avoir lieu.", embed=None, view=None)
+                            return
+                        attente = duree_cooldown(user_id, timedelta(hours=2))
+                        set_cooldown(user_id, "heist", datetime.now() + attente)
+                        self.stop()
                         new_embed.add_field(name="✅ Tout le monde a accepté !", value="Le braquage se lance...", inline=False)
                         await button_interaction.response.edit_message(embed=new_embed, view=None)
-                        await run_heist(interaction, complices)
+                        await run_heist(interaction, complices, attente)
                     else:
                         new_embed.color = discord.Color.red()
                         new_embed.add_field(name="❌ Braquage annulé", value="Pas tous les complices ont accepté.", inline=False)
@@ -826,9 +788,10 @@ async def setup_economy_commands(bot, users_data, save_users_data):
         view = HeistInviteView()
         await interaction.response.send_message(embed=embed, view=view)
 
-    async def run_heist(interaction, complices):
+    async def run_heist(interaction, complices, attente):
         """Lance le braquage une fois tous les complices confirmés"""
         user_id = str(interaction.user.id)
+        equipe = [user_id] + [str(c.id) for c in complices]
 
         success = random.randint(1, 100) <= 30
         total_reward = random.randint(2000, 5000)
@@ -837,21 +800,12 @@ async def setup_economy_commands(bot, users_data, save_users_data):
         if success:
             share = total_reward // (len(complices) + 1)
 
-            users_data[user_id]["pieces"] += share
-            update_game_stats(user_id, "heist_count", 1)
-
-            if game_stats.get(user_id, {}).get("heist_count", 0) >= 10:
-                unlocked, achievement = check_achievement(user_id, "heist_master", users_data)
-                if unlocked:
-                    save_users_data()
-
-            for complice in complices:
-                complice_id = str(complice.id)
-                if complice_id not in users_data:
-                    users_data[complice_id] = {"xp": 0, "niveau": 1, "pieces": 100, "messages": 0, "inventaire": []}
-                users_data[complice_id]["pieces"] += share
-
-            save_users_data()
+            notes = []
+            for uid in equipe:
+                _, notes_membre = crediter_gain(uid, share, "crime_multiplier")
+                notes += [f"<@{uid}> — {note}" for note in notes_membre]
+            update_game_stats(user_id, "heist_count")
+            notes += verifier_succes(user_id)
 
             embed = discord.Embed(
                 title="🏦 BRAQUAGE RÉUSSI !",
@@ -861,14 +815,10 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             embed.add_field(name="💰 Part de chacun", value=f"{share} pièces", inline=True)
             participants = [interaction.user.mention] + [c.mention for c in complices]
             embed.add_field(name="👥 Participants", value="\n".join(participants), inline=False)
+            ajouter_notes(embed, notes)
         else:
-            users_data[user_id]["pieces"] = max(0, users_data[user_id]["pieces"] - total_penalty)
-
-            for complice in complices:
-                complice_id = str(complice.id)
-                if complice_id not in users_data:
-                    users_data[complice_id] = {"xp": 0, "niveau": 1, "pieces": 100, "messages": 0, "inventaire": []}
-                users_data[complice_id]["pieces"] = max(0, users_data[complice_id]["pieces"] - total_penalty)
+            for uid in equipe:
+                users_data[uid]["pieces"] = max(0, users_data[uid]["pieces"] - total_penalty)
 
             save_users_data()
 
@@ -880,8 +830,7 @@ async def setup_economy_commands(bot, users_data, save_users_data):
             participants = [interaction.user.mention] + [c.mention for c in complices]
             embed.add_field(name="👥 Participants", value="\n".join(participants), inline=False)
 
-        set_cooldown(user_id, "heist", datetime.now() + timedelta(hours=2))
-        embed.set_footer(text="Prochain braquage dans 2 heures")
+        embed.set_footer(text=f"Prochain braquage dans {format_duree(attente.total_seconds())}")
 
         await interaction.followup.send(embed=embed)
 
@@ -922,11 +871,12 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
                     await button_interaction.response.send_message("❌ Ce n'est pas votre échange !", ephemeral=True)
                     return
                 
+                if objet not in users_data[user_id]["inventaire"]:
+                    await button_interaction.response.edit_message(
+                        content="❌ Cet objet n'est plus disponible.", embed=None, view=None)
+                    return
+                
                 users_data[user_id]["inventaire"].remove(objet)
-                if target_id not in users_data:
-                    users_data[target_id] = {"inventaire": []}
-                if "inventaire" not in users_data[target_id]:
-                    users_data[target_id]["inventaire"] = []
                 users_data[target_id]["inventaire"].append(objet)
                 save_users_data()
                 
@@ -987,121 +937,71 @@ async def setup_misc_commands(bot, users_data, save_users_data, fun_group):
             color=discord.Color.red()
         )
         
-        player_choice = None
-        opponent_choice = None
-        
+        noms = {"🪨": "pierre", "📄": "papier", "✂️": "ciseaux"}
+        bat = {"🪨": "✂️", "📄": "🪨", "✂️": "📄"}
+        joueurs = {user_id: interaction.user, opponent_id: adversaire}
+        choix = {}      # {uid: emoji}
+        mise_ids = {}   # {uid: mise bloquée au moment du choix}
+
         class DuelView(discord.ui.View):
             def __init__(self):
                 super().__init__(timeout=60)
-            
-            async def check_winner(self, button_interaction):
-                nonlocal player_choice, opponent_choice
-                
-                if player_choice is None or opponent_choice is None:
-                    return
-                
-                choices = {"🪨": "pierre", "📄": "papier", "✂️": "ciseaux"}
-                
-                p1_choice = choices[player_choice]
-                p2_choice = choices[opponent_choice]
-                
-                if p1_choice == p2_choice:
-                    result = "Égalité ! Personne ne perd de pièces."
-                    color = discord.Color.gold()
-                elif (p1_choice == "pierre" and p2_choice == "ciseaux") or \
-                     (p1_choice == "papier" and p2_choice == "pierre") or \
-                     (p1_choice == "ciseaux" and p2_choice == "papier"):
-                    users_data[user_id]["pieces"] += mise
-                    users_data[opponent_id]["pieces"] -= mise
-                    result = f"{interaction.user.mention} gagne ! +{mise} pièces"
-                    color = discord.Color.green()
+                for emoji in noms:
+                    bouton = discord.ui.Button(emoji=emoji, style=discord.ButtonStyle.secondary)
+                    bouton.callback = self.creer_callback(emoji)
+                    self.add_item(bouton)
+
+            def creer_callback(self, emoji):
+                async def callback(button_interaction: discord.Interaction):
+                    uid = str(button_interaction.user.id)
+                    if uid not in joueurs:
+                        await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
+                        return
+                    if uid in choix:
+                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
+                        return
+                    mise_id = core.mises.bloquer(uid, mise)
+                    if mise_id is None:
+                        await button_interaction.response.send_message("❌ Vous n'avez plus assez de pièces !", ephemeral=True)
+                        return
+                    mise_ids[uid] = mise_id
+                    choix[uid] = emoji
+                    fin = self.terminer() if len(choix) == 2 else None
+                    await button_interaction.response.send_message(f"✅ Vous avez choisi {noms[emoji]} !", ephemeral=True)
+                    if fin:
+                        await button_interaction.followup.send(embed=fin)
+                        await interaction.edit_original_response(view=None)
+                return callback
+
+            def terminer(self):
+                self.stop()
+                for mise_id in mise_ids.values():
+                    core.mises.cloturer(mise_id)
+                c1, c2 = choix[user_id], choix[opponent_id]
+                if c1 == c2:
+                    for uid in joueurs:
+                        users_data[uid]["pieces"] += mise
+                    result, color = "Égalité ! Personne ne perd de pièces.", discord.Color.gold()
                 else:
-                    users_data[opponent_id]["pieces"] += mise
-                    users_data[user_id]["pieces"] -= mise
-                    result = f"{adversaire.mention} gagne ! +{mise} pièces"
-                    color = discord.Color.red()
-                
-                save_users_data()
-                
-                result_embed = discord.Embed(
+                    gagnant = user_id if bat[c1] == c2 else opponent_id
+                    users_data[gagnant]["pieces"] += mise * 2
+                    result = f"{joueurs[gagnant].mention} gagne ! +{mise} pièces"
+                    color = discord.Color.green()
+                core.save_users(user_id, opponent_id)
+                return discord.Embed(
                     title="⚔️ Résultat du duel",
-                    description=f"{interaction.user.mention} : {player_choice}\n{adversaire.mention} : {opponent_choice}\n\n{result}",
+                    description=f"{interaction.user.mention} : {c1}\n{adversaire.mention} : {c2}\n\n{result}",
                     color=color
                 )
-                
-                # Envoyer le résultat via followup car l'interaction a déjà répondu
-                await button_interaction.followup.send(embed=result_embed)
-                self.clear_items()
+
+            async def on_timeout(self):
+                for mise_id in mise_ids.values():
+                    core.mises.rembourser(mise_id)
                 try:
-                    await interaction.edit_original_response(view=self)
-                except:
+                    await interaction.edit_original_response(
+                        content="⌛ Duel annulé : pas de réponse à temps, les mises ont été rendues.", embed=None, view=None)
+                except discord.HTTPException:
                     pass
-            
-            @discord.ui.button(label="🪨", style=discord.ButtonStyle.secondary)
-            async def rock(self, button_interaction: discord.Interaction, button: discord.ui.Button):
-                nonlocal player_choice, opponent_choice
-                
-                if button_interaction.user.id == interaction.user.id:
-                    if player_choice is not None:
-                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
-                        return
-                    player_choice = "🪨"
-                    await button_interaction.response.send_message("✅ Vous avez choisi Pierre !", ephemeral=True)
-                elif button_interaction.user.id == adversaire.id:
-                    if opponent_choice is not None:
-                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
-                        return
-                    opponent_choice = "🪨"
-                    await button_interaction.response.send_message("✅ Vous avez choisi Pierre !", ephemeral=True)
-                else:
-                    await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
-                    return
-                
-                await self.check_winner(button_interaction)
-            
-            @discord.ui.button(label="📄", style=discord.ButtonStyle.secondary)
-            async def paper(self, button_interaction: discord.Interaction, button: discord.ui.Button):
-                nonlocal player_choice, opponent_choice
-                
-                if button_interaction.user.id == interaction.user.id:
-                    if player_choice is not None:
-                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
-                        return
-                    player_choice = "📄"
-                    await button_interaction.response.send_message("✅ Vous avez choisi Papier !", ephemeral=True)
-                elif button_interaction.user.id == adversaire.id:
-                    if opponent_choice is not None:
-                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
-                        return
-                    opponent_choice = "📄"
-                    await button_interaction.response.send_message("✅ Vous avez choisi Papier !", ephemeral=True)
-                else:
-                    await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
-                    return
-                
-                await self.check_winner(button_interaction)
-            
-            @discord.ui.button(label="✂️", style=discord.ButtonStyle.secondary)
-            async def scissors(self, button_interaction: discord.Interaction, button: discord.ui.Button):
-                nonlocal player_choice, opponent_choice
-                
-                if button_interaction.user.id == interaction.user.id:
-                    if player_choice is not None:
-                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
-                        return
-                    player_choice = "✂️"
-                    await button_interaction.response.send_message("✅ Vous avez choisi Ciseaux !", ephemeral=True)
-                elif button_interaction.user.id == adversaire.id:
-                    if opponent_choice is not None:
-                        await button_interaction.response.send_message("❌ Vous avez déjà choisi !", ephemeral=True)
-                        return
-                    opponent_choice = "✂️"
-                    await button_interaction.response.send_message("✅ Vous avez choisi Ciseaux !", ephemeral=True)
-                else:
-                    await button_interaction.response.send_message("❌ Ce n'est pas votre duel !", ephemeral=True)
-                    return
-                
-                await self.check_winner(button_interaction)
-        
+
         view = DuelView()
         await interaction.response.send_message(embed=embed, view=view)

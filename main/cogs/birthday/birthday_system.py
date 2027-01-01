@@ -1,9 +1,10 @@
 import discord
 from discord import app_commands
-import json
-import os
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
+
+import core
+from utils import load_data, save_data
 
 BIRTHDAY_FILE = "bot_data/birthday_data.json"
 
@@ -18,43 +19,31 @@ JOURS_PAR_MOIS = {
     7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31
 }
 
-def load_data(filepath, default=None):
-    if default is None:
-        default = {}
-    if os.path.exists(filepath):
-        with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return default
+CADEAU = 500
 
-def save_data_to_file(filepath, data):
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
 
-def get_next_birthday(day, month):
-    """Retourne le timestamp du prochain anniversaire"""
-    now = datetime.now()
-    year = now.year
-
+def date_anniversaire(annee, mois, jour):
     try:
-        next_bday = datetime(year, month, day)
+        return datetime(annee, mois, jour)
     except ValueError:
         # 29 février sur année non bissextile
-        next_bday = datetime(year, 3, 1)
+        return datetime(annee, 3, 1)
 
-    if next_bday < now:
-        try:
-            next_bday = datetime(year + 1, month, day)
-        except ValueError:
-            next_bday = datetime(year + 1, 3, 1)
 
-    return int(next_bday.timestamp()), (next_bday - now).days
+def get_next_birthday(day, month):
+    """Retourne (timestamp, jours restants) du prochain anniversaire — 0 jour si c'est aujourd'hui"""
+    aujourdhui = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    next_bday = date_anniversaire(aujourdhui.year, month, day)
+    if next_bday < aujourdhui:
+        next_bday = date_anniversaire(aujourdhui.year + 1, month, day)
+    return int(next_bday.timestamp()), (next_bday.date() - aujourdhui.date()).days
+
 
 async def setup_birthday_system(bot, users_data, save_users_callback):
     birthday_data = load_data(BIRTHDAY_FILE, {"config": {}, "birthdays": {}})
 
     def save_birthday():
-        save_data_to_file(BIRTHDAY_FILE, birthday_data)
+        save_data(BIRTHDAY_FILE, birthday_data)
 
     # ========== GROUPE /anniversaire ==========
 
@@ -83,7 +72,10 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
         already_set = user_id in birthday_data["birthdays"]
 
+        # Les annonces déjà faites sont gardées : changer de date ne doit pas en relancer une
+        annonces = birthday_data["birthdays"].get(user_id, {}).get("annonces", {})
         birthday_data["birthdays"][user_id] = {
+            "annonces": annonces,
             "day": jour,
             "month": mois,
             "set_at": datetime.now().isoformat()
@@ -243,7 +235,7 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
     @birthday_group.command(name="configurer_salon", description="[ADMIN] Configurer le salon d'annonces d'anniversaire")
     @app_commands.describe(salon="Le salon où annoncer les anniversaires")
-    @app_commands.default_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     async def birthday_setup(interaction: discord.Interaction, salon: discord.TextChannel):
         guild_id = str(interaction.guild.id)
 
@@ -263,7 +255,7 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
         )
         embed.add_field(
             name="📋 Fonctionnement",
-            value="• Chaque jour à **minuit**, le bot vérifie les anniversaires\n"
+            value="• **Toutes les heures**, le bot vérifie les anniversaires\n"
                   "• Un message est envoyé automatiquement le jour J\n"
                   "• Le membre reçoit **500 pièces** en cadeau 🎁",
             inline=False
@@ -276,7 +268,7 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
     @birthday_group.command(name="configurer_role", description="[ADMIN] Configurer le rôle d'anniversaire temporaire")
     @app_commands.describe(role="Le rôle à donner le jour de l'anniversaire (retiré après 24h)")
-    @app_commands.default_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     async def birthday_setup_role(interaction: discord.Interaction, role: discord.Role):
         guild_id = str(interaction.guild.id)
 
@@ -312,81 +304,91 @@ async def setup_birthday_system(bot, users_data, save_users_callback):
 
     # ========== TÂCHE AUTOMATIQUE ==========
 
+    async def retirer_roles_expires():
+        """Retire les rôles d'anniversaire après 24h. Enregistré : un redémarrage ne les oublie pas."""
+        restants = []
+        for donne in birthday_data.get("roles", []):
+            if datetime.now() < datetime.fromisoformat(donne["fin"]):
+                restants.append(donne)
+                continue
+            guild = bot.get_guild(donne["serveur"])
+            member = guild.get_member(donne["membre"]) if guild else None
+            role = guild.get_role(donne["role"]) if guild else None
+            if member and role:
+                try:
+                    await member.remove_roles(role, reason="Fin d'anniversaire")
+                except discord.HTTPException as e:
+                    print(f"[Birthday] Rôle non retiré à {member}: {e}")
+        if restants != birthday_data.get("roles", []):
+            birthday_data["roles"] = restants
+            save_birthday()
+
+    async def feter(guild, config, member, bday):
+        """Cadeau, rôle et annonce pour un membre dont c'est l'anniversaire."""
+        aujourdhui = datetime.now().date()
+        uid = str(member.id)
+
+        # Un seul cadeau par an, même si la date est modifiée ou supprimée puis remise
+        cadeaux = birthday_data.setdefault("cadeaux", {})
+        dernier = cadeaux.get(uid)
+        cadeau = dernier is None or (aujourdhui - datetime.fromisoformat(dernier).date()).days >= 360
+        if cadeau:
+            cadeaux[uid] = aujourdhui.isoformat()
+            users_data[uid]["pieces"] += CADEAU
+            core.save_users(uid)
+        bday.setdefault("annonces", {})[str(guild.id)] = aujourdhui.isoformat()
+        save_birthday()
+
+        role = guild.get_role(config["role_id"]) if config.get("role_id") else None
+        if role and role < guild.me.top_role and role not in member.roles:
+            try:
+                await member.add_roles(role, reason="Anniversaire 🎂")
+                birthday_data.setdefault("roles", []).append({
+                    "serveur": guild.id, "membre": member.id, "role": role.id,
+                    "fin": (datetime.now() + timedelta(hours=24)).isoformat()
+                })
+                save_birthday()
+            except discord.HTTPException as e:
+                print(f"[Birthday] Rôle non donné à {member}: {e}")
+
+        embed = discord.Embed(
+            title="🎂 Bon Anniversaire !",
+            description=f"Toute la communauté souhaite un **joyeux anniversaire** à {member.mention} ! 🥳🎉",
+            color=discord.Color.pink()
+        )
+        if cadeau:
+            embed.add_field(name="🎁 Cadeau", value=f"**+{CADEAU} pièces** offertes !", inline=True)
+        embed.set_thumbnail(url=member.display_avatar.url)
+        embed.set_footer(text=f"🎈 {bday['day']} {MOIS_NOMS[bday['month']]}")
+        await guild.get_channel(config["channel_id"]).send(content=member.mention, embed=embed)
+
+    async def verifier_anniversaires():
+        await retirer_roles_expires()
+        aujourdhui = datetime.now().date()
+        for guild in bot.guilds:
+            config = birthday_data.get("config", {}).get(str(guild.id), {})
+            if not config.get("channel_id") or not guild.get_channel(config["channel_id"]):
+                continue
+            for user_id, bday in list(birthday_data.get("birthdays", {}).items()):
+                if date_anniversaire(aujourdhui.year, bday["month"], bday["day"]).date() != aujourdhui:
+                    continue
+                if bday.get("annonces", {}).get(str(guild.id)) == aujourdhui.isoformat():
+                    continue
+                member = guild.get_member(int(user_id))
+                if not member:
+                    continue
+                try:
+                    await feter(guild, config, member, bday)
+                except discord.HTTPException as e:
+                    print(f"[Birthday] Annonce impossible pour {member}: {e}")
+
     async def birthday_check_task():
         await bot.wait_until_ready()
         while not bot.is_closed():
             try:
-                now = datetime.now()
-                today_day = now.day
-                today_month = now.month
-
-                birthdays = birthday_data.get("birthdays", {})
-                configs = birthday_data.get("config", {})
-
-                for guild in bot.guilds:
-                    guild_id = str(guild.id)
-                    config = configs.get(guild_id, {})
-                    channel_id = config.get("channel_id")
-                    role_id = config.get("role_id")
-
-                    if not channel_id:
-                        continue
-
-                    channel = guild.get_channel(channel_id)
-                    if not channel:
-                        continue
-
-                    for user_id, bday in birthdays.items():
-                        if bday["day"] != today_day or bday["month"] != today_month:
-                            continue
-
-                        last_announced = bday.get("last_announced")
-                        today_str = now.strftime("%Y-%m-%d")
-                        if last_announced == today_str:
-                            continue
-
-                        member = guild.get_member(int(user_id))
-                        if not member:
-                            continue
-
-                        user_str = str(member.id)
-                        if user_str in users_data:
-                            users_data[user_str]["pieces"] = users_data[user_str].get("pièces", 0) + 500
-                            save_users_callback()
-
-                        if role_id:
-                            bday_role = guild.get_role(role_id)
-                            if bday_role and bday_role < guild.me.top_role:
-                                try:
-                                    await member.add_roles(bday_role, reason="Anniversaire 🎂")
-                                    async def remove_role_later(m, r):
-                                        await asyncio.sleep(86400)
-                                        try:
-                                            await m.remove_roles(r, reason="Fin d'anniversaire")
-                                        except:
-                                            pass
-                                    bot.loop.create_task(remove_role_later(member, bday_role))
-                                except:
-                                    pass
-
-                        embed = discord.Embed(
-                            title="🎂 Bon Anniversaire !",
-                            description=f"Toute la communauté souhaite un **joyeux anniversaire** à {member.mention} ! 🥳🎉",
-                            color=discord.Color.pink()
-                        )
-                        embed.add_field(name="🎁 Cadeau", value="**+500 pièces** offerts !", inline=True)
-                        embed.set_thumbnail(url=member.display_avatar.url)
-                        embed.set_footer(text=f"🎈 {bday['day']} {MOIS_NOMS[bday['month']]}")
-
-                        await channel.send(content=member.mention, embed=embed)
-
-                        birthday_data["birthdays"][user_id]["last_announced"] = today_str
-                        save_birthday()
-
+                await verifier_anniversaires()
             except Exception as e:
                 print(f"[Birthday] Erreur tâche auto: {e}")
-
-            # Attendre jusqu'à la prochaine vérification (toutes les heures)
             await asyncio.sleep(3600)
 
     bot.loop.create_task(birthday_check_task())

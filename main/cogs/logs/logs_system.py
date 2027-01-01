@@ -1,9 +1,8 @@
 import discord
-from discord.ext import commands
 from discord import app_commands
-import json
-import os
-from datetime import datetime
+import asyncio
+
+from utils import load_data, save_data
 
 LOGS_CONFIG_FILE = "bot_data/logs_config.json"
 
@@ -36,61 +35,45 @@ DEFAULT_CONFIG = {
     }
 }
 
-def load_logs_config():
-    """Charger la configuration des logs"""
-    if os.path.exists(LOGS_CONFIG_FILE):
-        with open(LOGS_CONFIG_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return {}
+logs_config = load_data(LOGS_CONFIG_FILE)
 
-def save_logs_config(config):
-    """Sauvegarder la configuration des logs"""
-    os.makedirs(os.path.dirname(LOGS_CONFIG_FILE), exist_ok=True)
-    with open(LOGS_CONFIG_FILE, 'w', encoding='utf-8') as f:
-        json.dump(config, f, indent=4, ensure_ascii=False)
 
 def get_guild_config(guild_id):
-    """Obtenir la config d'un serveur spécifique"""
-    config = load_logs_config()
-    guild_id = str(guild_id)
-    if guild_id not in config:
-        config[guild_id] = DEFAULT_CONFIG.copy()
-        config[guild_id]["events"] = DEFAULT_CONFIG["events"].copy()
-        save_logs_config(config)
-    return config[guild_id]
+    """Obtenir la config d'un serveur (celle par défaut s'il n'a rien configuré)"""
+    config = logs_config.get(str(guild_id))
+    if config is None:
+        config = {**DEFAULT_CONFIG, "events": DEFAULT_CONFIG["events"].copy()}
+    return config
+
 
 def set_guild_config(guild_id, new_config):
     """Mettre à jour la config d'un serveur"""
-    config = load_logs_config()
-    config[str(guild_id)] = new_config
-    save_logs_config(config)
+    logs_config[str(guild_id)] = new_config
+    save_data(LOGS_CONFIG_FILE, logs_config)
+
+
+def logs_actifs(guild, event_name):
+    config = get_guild_config(guild.id)
+    return bool(config["enabled"] and config["channel_id"] and config["events"].get(event_name, False))
+
 
 async def send_log(guild, event_name, embed):
     """Envoyer un log si activé"""
-    guild_config = get_guild_config(guild.id)
-    
-    if not guild_config["enabled"]:
+    if not logs_actifs(guild, event_name):
         return
     
-    if not guild_config["events"].get(event_name, False):
-        return
-    
-    channel_id = guild_config["channel_id"]
-    if not channel_id:
-        return
-    
-    channel = guild.get_channel(channel_id)
+    channel = guild.get_channel(get_guild_config(guild.id)["channel_id"])
     if channel:
         try:
             await channel.send(embed=embed)
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
 
 # ========== EVENTS ==========
 
 async def setup_logs_events(bot):
     
-    # Note: on_member_join est géré dans addon_events.py pour éviter les conflits
+    # Note: on_member_join est géré dans events.py pour éviter les conflits
     
     @bot.event
     async def on_member_remove(member):
@@ -98,18 +81,18 @@ async def setup_logs_events(bot):
         # Vérifier si c'est un kick ou un leave normal
         guild = member.guild
         
-        # Attendre un peu pour voir si c'est un audit log de kick
-        await discord.utils.sleep_until(datetime.utcnow())
+        # Le journal d'audit de Discord arrive un peu après l'événement
+        await asyncio.sleep(1.5)
         
         try:
             async for entry in guild.audit_logs(limit=5, action=discord.AuditLogAction.kick):
-                if entry.target.id == member.id and (datetime.utcnow() - entry.created_at).total_seconds() < 5:
+                if entry.target.id == member.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 15:
                     # C'est un kick
                     embed = discord.Embed(
                         title="👢 Membre expulsé",
                         description=f"{member.mention} a été expulsé",
                         color=discord.Color.orange(),
-                        timestamp=datetime.utcnow()
+                        timestamp=discord.utils.utcnow()
                     )
                     embed.set_thumbnail(url=member.display_avatar.url)
                     embed.add_field(name="👤 Membre", value=f"{member.name} ({member.id})", inline=False)
@@ -118,14 +101,14 @@ async def setup_logs_events(bot):
                     
                     await send_log(guild, "member_kick", embed)
                     return
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         embed = discord.Embed(
             title="📤 Membre parti",
             description=f"{member.mention} a quitté le serveur",
             color=discord.Color.red(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.set_thumbnail(url=member.display_avatar.url)
         embed.add_field(name="👤 Utilisateur", value=f"{member.name} ({member.id})", inline=False)
@@ -133,48 +116,33 @@ async def setup_logs_events(bot):
         
         await send_log(guild, "member_leave", embed)
     
+    async def log_bannissement(guild, user, event_name, action, title, description, color):
+        """L'auteur vient du journal d'audit ; s'il est introuvable, l'événement est noté sans lui"""
+        await asyncio.sleep(1.5)
+        embed = discord.Embed(title=title, description=description, color=color, timestamp=discord.utils.utcnow())
+        embed.set_thumbnail(url=user.display_avatar.url)
+        embed.add_field(name="👤 Utilisateur", value=f"{user.name} ({user.id})", inline=False)
+        try:
+            async for entry in guild.audit_logs(limit=5, action=action):
+                if entry.target.id == user.id:
+                    embed.add_field(name="👮 Modérateur", value=entry.user.mention, inline=True)
+                    embed.add_field(name="📝 Raison", value=entry.reason or "Aucune raison", inline=True)
+                    break
+        except (discord.HTTPException, AttributeError):
+            pass
+        await send_log(guild, event_name, embed)
+    
     @bot.event
     async def on_member_ban(guild, user):
         """Membre banni"""
-        try:
-            async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.ban):
-                if entry.target.id == user.id:
-                    embed = discord.Embed(
-                        title="🔨 Membre banni",
-                        description=f"{user.mention} a été banni",
-                        color=discord.Color.dark_red(),
-                        timestamp=datetime.utcnow()
-                    )
-                    embed.set_thumbnail(url=user.display_avatar.url)
-                    embed.add_field(name="👤 Utilisateur", value=f"{user.name} ({user.id})", inline=False)
-                    embed.add_field(name="👮 Modérateur", value=f"{entry.user.mention}", inline=True)
-                    embed.add_field(name="📝 Raison", value=entry.reason or "Aucune raison", inline=True)
-                    
-                    await send_log(guild, "member_ban", embed)
-                    return
-        except:
-            pass
+        await log_bannissement(guild, user, "member_ban", discord.AuditLogAction.ban,
+                               "🔨 Membre banni", f"{user.mention} a été banni", discord.Color.dark_red())
     
     @bot.event
     async def on_member_unban(guild, user):
         """Membre débanni"""
-        try:
-            async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.unban):
-                if entry.target.id == user.id:
-                    embed = discord.Embed(
-                        title="✅ Membre débanni",
-                        description=f"{user.mention} a été débanni",
-                        color=discord.Color.green(),
-                        timestamp=datetime.utcnow()
-                    )
-                    embed.set_thumbnail(url=user.display_avatar.url)
-                    embed.add_field(name="👤 Utilisateur", value=f"{user.name} ({user.id})", inline=False)
-                    embed.add_field(name="👮 Modérateur", value=f"{entry.user.mention}", inline=True)
-                    
-                    await send_log(guild, "member_unban", embed)
-                    return
-        except:
-            pass
+        await log_bannissement(guild, user, "member_unban", discord.AuditLogAction.unban,
+                               "✅ Membre débanni", f"{user.mention} a été débanni", discord.Color.green())
     
     @bot.event
     async def on_voice_state_update(member, before, after):
@@ -186,7 +154,7 @@ async def setup_logs_events(bot):
                 title="🔊 Déplacement vocal",
                 description=f"{member.mention} a été déplacé",
                 color=discord.Color.blue(),
-                timestamp=datetime.utcnow()
+                timestamp=discord.utils.utcnow()
             )
             embed.add_field(name="👤 Membre", value=f"{member.mention}", inline=False)
             embed.add_field(name="📤 Depuis", value=before.channel.mention, inline=True)
@@ -195,10 +163,10 @@ async def setup_logs_events(bot):
             # Vérifier si c'est un move manuel par un modo
             try:
                 async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.member_move):
-                    if entry.target.id == member.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                    if entry.target.id == member.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                         embed.add_field(name="👮 Par", value=entry.user.mention, inline=True)
                         break
-            except:
+            except (discord.HTTPException, AttributeError):
                 pass
             
             await send_log(guild, "member_voice_move", embed)
@@ -206,12 +174,12 @@ async def setup_logs_events(bot):
         elif before.channel and not after.channel:
             try:
                 async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.member_disconnect):
-                    if entry.target.id == member.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                    if entry.target.id == member.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                         embed = discord.Embed(
                             title="🔇 Expulsion vocale",
                             description=f"{member.mention} a été expulsé d'un salon vocal",
                             color=discord.Color.dark_orange(),
-                            timestamp=datetime.utcnow()
+                            timestamp=discord.utils.utcnow()
                         )
                         embed.add_field(name="👤 Membre", value=f"{member.mention}", inline=False)
                         embed.add_field(name="📤 Salon", value=before.channel.mention, inline=True)
@@ -219,7 +187,7 @@ async def setup_logs_events(bot):
                         
                         await send_log(guild, "member_voice_kick", embed)
                         return
-            except:
+            except (discord.HTTPException, AttributeError):
                 pass
         
         if before.mute != after.mute:
@@ -228,14 +196,14 @@ async def setup_logs_events(bot):
                     title="🔇 Membre muté (serveur)",
                     description=f"{member.mention} a été muté",
                     color=discord.Color.orange(),
-                    timestamp=datetime.utcnow()
+                    timestamp=discord.utils.utcnow()
                 )
             else:
                 embed = discord.Embed(
                     title="🔊 Membre démuté (serveur)",
                     description=f"{member.mention} a été démuté",
                     color=discord.Color.green(),
-                    timestamp=datetime.utcnow()
+                    timestamp=discord.utils.utcnow()
                 )
             
             embed.add_field(name="👤 Membre", value=f"{member.mention}", inline=True)
@@ -244,10 +212,10 @@ async def setup_logs_events(bot):
             
             try:
                 async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.member_update):
-                    if entry.target.id == member.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                    if entry.target.id == member.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                         embed.add_field(name="👮 Par", value=entry.user.mention, inline=True)
                         break
-            except:
+            except (discord.HTTPException, AttributeError):
                 pass
             
             await send_log(guild, "member_timeout" if after.mute else "member_untimeout", embed)
@@ -262,7 +230,7 @@ async def setup_logs_events(bot):
                 title="✏️ Pseudo modifié",
                 description=f"{after.mention} a changé de pseudo",
                 color=discord.Color.blue(),
-                timestamp=datetime.utcnow()
+                timestamp=discord.utils.utcnow()
             )
             embed.add_field(name="👤 Membre", value=f"{after.mention}", inline=False)
             embed.add_field(name="📝 Ancien pseudo", value=before.nick or before.name, inline=True)
@@ -278,7 +246,7 @@ async def setup_logs_events(bot):
                 title="🎭 Rôles modifiés",
                 description=f"Les rôles de {after.mention} ont été modifiés",
                 color=discord.Color.purple(),
-                timestamp=datetime.utcnow()
+                timestamp=discord.utils.utcnow()
             )
             embed.add_field(name="👤 Membre", value=f"{after.mention}", inline=False)
             
@@ -305,10 +273,10 @@ async def setup_logs_events(bot):
             
             try:
                 async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.member_role_update):
-                    if entry.target.id == after.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                    if entry.target.id == after.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                         embed.add_field(name="👮 Modifié par", value=entry.user.mention, inline=True)
                         break
-            except:
+            except (discord.HTTPException, AttributeError):
                 pass
             
             await send_log(guild, "member_roles_update", embed)
@@ -319,19 +287,19 @@ async def setup_logs_events(bot):
                     title="⏱️ Timeout appliqué",
                     description=f"{after.mention} a été mis en timeout",
                     color=discord.Color.orange(),
-                    timestamp=datetime.utcnow()
+                    timestamp=discord.utils.utcnow()
                 )
                 embed.add_field(name="👤 Membre", value=f"{after.mention}", inline=False)
                 embed.add_field(name="⏰ Expire le", value=f"<t:{int(after.timed_out_until.timestamp())}:F>", inline=True)
                 
                 try:
                     async for entry in guild.audit_logs(limit=1, action=discord.AuditLogAction.member_update):
-                        if entry.target.id == after.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                        if entry.target.id == after.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                             embed.add_field(name="👮 Par", value=entry.user.mention, inline=True)
                             if entry.reason:
                                 embed.add_field(name="📝 Raison", value=entry.reason, inline=False)
                             break
-                except:
+                except (discord.HTTPException, AttributeError):
                     pass
                 
                 await send_log(guild, "member_timeout", embed)
@@ -340,7 +308,7 @@ async def setup_logs_events(bot):
                     title="✅ Timeout retiré",
                     description=f"{after.mention} n'est plus en timeout",
                     color=discord.Color.green(),
-                    timestamp=datetime.utcnow()
+                    timestamp=discord.utils.utcnow()
                 )
                 embed.add_field(name="👤 Membre", value=f"{after.mention}", inline=False)
                 
@@ -349,14 +317,14 @@ async def setup_logs_events(bot):
     @bot.event
     async def on_message_delete(message):
         """Message supprimé"""
-        if message.author.bot:
+        if message.author.bot or message.guild is None:
             return
         
         embed = discord.Embed(
             title="🗑️ Message supprimé",
             description=f"Message de {message.author.mention} supprimé dans {message.channel.mention}",
             color=discord.Color.red(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="👤 Auteur", value=f"{message.author.mention}", inline=True)
         embed.add_field(name="📍 Salon", value=message.channel.mention, inline=True)
@@ -370,10 +338,10 @@ async def setup_logs_events(bot):
         
         try:
             async for entry in message.guild.audit_logs(limit=1, action=discord.AuditLogAction.message_delete):
-                if (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                if entry.target.id == message.author.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                     embed.add_field(name="🗑️ Supprimé par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(message.guild, "message_delete", embed)
@@ -390,17 +358,17 @@ async def setup_logs_events(bot):
             title="🗑️ Suppression en masse",
             description=f"{len(messages)} messages supprimés dans {first_msg.channel.mention}",
             color=discord.Color.dark_red(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📊 Nombre", value=f"{len(messages)} messages", inline=True)
         embed.add_field(name="📍 Salon", value=first_msg.channel.mention, inline=True)
         
         try:
             async for entry in first_msg.guild.audit_logs(limit=1, action=discord.AuditLogAction.message_bulk_delete):
-                if (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                if (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                     embed.add_field(name="👮 Par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(first_msg.guild, "message_bulk_delete", embed)
@@ -408,14 +376,14 @@ async def setup_logs_events(bot):
     @bot.event
     async def on_message_edit(before, after):
         """Message édité"""
-        if before.author.bot or before.content == after.content:
+        if before.guild is None or before.author.bot or before.content == after.content:
             return
         
         embed = discord.Embed(
             title="✏️ Message édité",
             description=f"Message de {after.author.mention} édité dans {after.channel.mention}",
             color=discord.Color.blue(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="👤 Auteur", value=f"{after.author.mention}", inline=True)
         embed.add_field(name="📍 Salon", value=after.channel.mention, inline=True)
@@ -435,7 +403,7 @@ async def setup_logs_events(bot):
             title="➕ Salon créé",
             description=f"Un salon a été créé",
             color=discord.Color.green(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📍 Nom", value=channel.mention, inline=True)
         embed.add_field(name="🔖 Type", value=str(channel.type), inline=True)
@@ -445,7 +413,7 @@ async def setup_logs_events(bot):
                 if entry.target.id == channel.id:
                     embed.add_field(name="👮 Créé par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(channel.guild, "channel_create", embed)
@@ -457,7 +425,7 @@ async def setup_logs_events(bot):
             title="➖ Salon supprimé",
             description=f"Un salon a été supprimé",
             color=discord.Color.red(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📍 Nom", value=f"#{channel.name}", inline=True)
         embed.add_field(name="🔖 Type", value=str(channel.type), inline=True)
@@ -467,7 +435,7 @@ async def setup_logs_events(bot):
                 if entry.target.id == channel.id:
                     embed.add_field(name="👮 Supprimé par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(channel.guild, "channel_delete", embed)
@@ -490,16 +458,16 @@ async def setup_logs_events(bot):
             title="✏️ Salon modifié",
             description=f"{after.mention} a été modifié",
             color=discord.Color.blue(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📝 Modifications", value="\n".join(changes), inline=False)
         
         try:
             async for entry in after.guild.audit_logs(limit=1, action=discord.AuditLogAction.channel_update):
-                if entry.target.id == after.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                if entry.target.id == after.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                     embed.add_field(name="👮 Par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(after.guild, "channel_update", embed)
@@ -511,7 +479,7 @@ async def setup_logs_events(bot):
             title="🎭 Rôle créé",
             description=f"Un nouveau rôle a été créé",
             color=discord.Color.green(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📛 Nom", value=role.mention, inline=True)
         embed.add_field(name="🎨 Couleur", value=str(role.color), inline=True)
@@ -521,7 +489,7 @@ async def setup_logs_events(bot):
                 if entry.target.id == role.id:
                     embed.add_field(name="👮 Créé par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(role.guild, "role_create", embed)
@@ -533,7 +501,7 @@ async def setup_logs_events(bot):
             title="🎭 Rôle supprimé",
             description=f"Un rôle a été supprimé",
             color=discord.Color.red(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📛 Nom", value=role.name, inline=True)
         embed.add_field(name="🎨 Couleur", value=str(role.color), inline=True)
@@ -543,7 +511,7 @@ async def setup_logs_events(bot):
                 if entry.target.id == role.id:
                     embed.add_field(name="👮 Supprimé par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(role.guild, "role_delete", embed)
@@ -569,16 +537,16 @@ async def setup_logs_events(bot):
             title="🎭 Rôle modifié",
             description=f"{after.mention} a été modifié",
             color=discord.Color.blue(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="📝 Modifications", value="\n".join(changes), inline=False)
         
         try:
             async for entry in after.guild.audit_logs(limit=1, action=discord.AuditLogAction.role_update):
-                if entry.target.id == after.id and (datetime.utcnow() - entry.created_at).total_seconds() < 2:
+                if entry.target.id == after.id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 5:
                     embed.add_field(name="👮 Par", value=entry.user.mention, inline=True)
                     break
-        except:
+        except (discord.HTTPException, AttributeError):
             pass
         
         await send_log(after.guild, "role_update", embed)
@@ -590,7 +558,7 @@ async def setup_logs_events(bot):
             title="🔗 Invitation créée",
             description=f"Une invitation a été créée",
             color=discord.Color.green(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="🔗 Code", value=invite.code, inline=True)
         embed.add_field(name="📍 Salon", value=invite.channel.mention if invite.channel else "Inconnu", inline=True)
@@ -611,7 +579,7 @@ async def setup_logs_events(bot):
             title="🔗 Invitation supprimée",
             description=f"Une invitation a été supprimée",
             color=discord.Color.red(),
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         embed.add_field(name="🔗 Code", value=invite.code, inline=True)
         

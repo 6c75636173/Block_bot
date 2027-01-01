@@ -152,19 +152,22 @@ async def setup_admin(bot):
         embed.add_field(name="⭐ XP", value=f"{target_data['xp']}", inline=True)
         embed.add_field(name="📊 Niveau", value=f"{target_data['niveau']} — {rank_name}", inline=True)
         embed.add_field(name="💬 Messages", value=f"{target_data.get('messages', 0)}", inline=True)
-        embed.add_field(name="🎒 Inventaire", value=", ".join(target_data.get("inventaire", [])) or "Vide", inline=False)
+        embed.add_field(name="🎒 Inventaire", value=", ".join(target_data.get("inventaire", []))[:1024] or "Vide", inline=False)
         await interaction.response.send_message(embed=embed)
 
 
     async def do_boutique_role(interaction: discord.Interaction, nom: str, prix: int, role_name: str, duree_heures: float, description: str):
+        if prix < 1 or not 0 < duree_heures <= 8760:
+            await interaction.response.send_message("❌ Le prix doit être d'au moins 1 pièce et la durée entre 0 et 8760 heures (1 an).", ephemeral=True)
+            return
         core.shop_items[nom] = {"prix": prix, "description": description, "type": "role_temp", "role_name": role_name, "duree_heures": duree_heures}
         core.save_data(core.SHOP_FILE, core.shop_items)
         await interaction.response.send_message(f"✅ Item **{nom}** ajouté à la boutique : rôle `{role_name}` pendant {duree_heures}h, {prix} pièces.", ephemeral=True)
 
 
     async def do_boutique_stock(interaction: discord.Interaction, nom: str, prix: int, stock: int, description: str):
-        if stock < 1:
-            await interaction.response.send_message("❌ Le stock doit être d'au moins 1.", ephemeral=True)
+        if stock < 1 or prix < 1:
+            await interaction.response.send_message("❌ Le prix et le stock doivent être d'au moins 1.", ephemeral=True)
             return
         core.shop_items[nom] = {"prix": prix, "description": description, "type": "limited", "stock": stock, "stock_total": stock}
         core.save_data(core.SHOP_FILE, core.shop_items)

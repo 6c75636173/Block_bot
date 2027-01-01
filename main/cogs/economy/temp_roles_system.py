@@ -3,44 +3,39 @@ temp_roles_system.py — Rôles temporaires achetables dans /shop (items de type
 
 Achat -> le bot crée le rôle Discord s'il n'existe pas encore, l'attribue à l'acheteur,
 et programme son retrait après la durée définie par l'admin à la création de l'item
-(voir /admin_shop_add_role dans block_bot.py).
+(voir /admin → Boutique → Rôle temporaire).
 
 Si l'acheteur rachète le même rôle avant expiration, la durée s'ADDITIONNE à celle
 restante (prolongation, pas de reset) — comportement choisi explicitement.
 
-Quand un rôle temporaire n'a plus aucun titulaire actif, il est supprimé du serveur.
+Quand un rôle temporaire n'a plus aucun titulaire actif, il est supprimé du serveur — mais
+seulement si c'est le bot qui l'a créé.
 """
 
 import discord
-import json
-import os
 import asyncio
 from datetime import datetime, timedelta
 
+from utils import load_data, save_data
+
 TEMP_ROLES_FILE = "bot_data/temp_roles.json"
-
-
-def load_data(filepath, default=None):
-    if default is None:
-        default = {}
-    if os.path.exists(filepath):
-        with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return default
-
-
-def save_data_to(filepath, data):
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+ROLES_CREES_FILE = "bot_data/temp_roles_crees.json"
 
 
 # Format : {guild_id: {role_name: {user_id: "2026-08-15T12:00:00.000000"}}}
 temp_roles_data = load_data(TEMP_ROLES_FILE)
 
+# Rôles créés par le bot : {guild_id: [role_id]}. Un rôle absent de cette liste existait déjà
+# sur le serveur et ne doit jamais être supprimé.
+roles_crees = load_data(ROLES_CREES_FILE)
+
+
+class RoleDejaPossede(Exception):
+    """Le membre a déjà ce rôle hors boutique : le lui vendre le lui ferait perdre à l'expiration."""
+
 
 def save_temp_roles():
-    save_data_to(TEMP_ROLES_FILE, temp_roles_data)
+    save_data(TEMP_ROLES_FILE, temp_roles_data)
 
 
 def get_expiry(guild_id, role_name, user_id):
@@ -63,6 +58,10 @@ async def grant_temp_role(guild: discord.Guild, member: discord.Member, role_nam
             name=role_name,
             reason="Rôle temporaire créé automatiquement (achat en boutique)"
         )
+        roles_crees.setdefault(guild_id, []).append(role.id)
+        save_data(ROLES_CREES_FILE, roles_crees)
+    elif role in member.roles and get_expiry(guild_id, role_name, uid) is None:
+        raise RoleDejaPossede
 
     if role not in member.roles:
         await member.add_roles(role, reason="Achat en boutique — rôle temporaire")
@@ -113,12 +112,14 @@ async def setup_temp_roles_system(bot):
                             del holders[uid]
                             changed = True
 
-                        # Plus aucun titulaire actif -> on supprime le rôle du serveur
-                        if not holders and role is not None:
-                            try:
-                                await role.delete(reason="Rôle temporaire — plus aucun titulaire")
-                            except discord.HTTPException:
-                                pass
+                        if not holders:
+                            if role is not None and role.id in roles_crees.get(guild_id, []):
+                                try:
+                                    await role.delete(reason="Rôle temporaire — plus aucun titulaire")
+                                    roles_crees[guild_id].remove(role.id)
+                                    save_data(ROLES_CREES_FILE, roles_crees)
+                                except discord.HTTPException:
+                                    pass
                             del temp_roles_data[guild_id][role_name]
                             changed = True
 

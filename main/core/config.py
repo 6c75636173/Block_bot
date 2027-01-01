@@ -1,6 +1,6 @@
 """
 core/config.py — Constantes de configuration : chemins des fichiers de données,
-rangs de niveau, catalogue des défis quotidiens.
+rangs de niveau, réglage de l'XP.
 """
 
 import os
@@ -12,7 +12,8 @@ USERS_FILE = f"{DATA_DIR}/users.json"
 SHOP_FILE = f"{DATA_DIR}/shop.json"
 WARNINGS_FILE = f"{DATA_DIR}/warnings.json"
 DAILY_FILE = f"{DATA_DIR}/daily.json"
-CHALLENGES_FILE = f"{DATA_DIR}/challenges.json"
+CHALLENGES_FILE = f"{DATA_DIR}/challenges.json"  # anciens défis, lus une fois pour reprendre le compteur
+MISES_FILE = f"{DATA_DIR}/mises_en_cours.json"
 VERIFICATION_FILE = f"{DATA_DIR}/verification.json"
 
 RANKS = [
@@ -24,11 +25,5 @@ RANKS = [
     {"niveau": 30, "xp_requis": 10000, "nom": "Maître"},
 ]
 
-DAILY_CHALLENGES = [
-    {"id": "messages_50", "nom": "Bavard", "description": "Envoie 50 messages", "objectif": 50, "recompense": 500, "type": "messages"},
-    {"id": "coinflip_win_3", "nom": "Chanceux", "description": "Gagne 3 coinflips", "objectif": 3, "recompense": 300, "type": "coinflip_wins"},
-    {"id": "casino_5", "nom": "Joueur", "description": "Joue 5 fois au casino", "objectif": 5, "recompense": 400, "type": "casino_plays"},
-    {"id": "spend_500", "nom": "Dépensier", "description": "Dépense 500 pièces", "objectif": 500, "recompense": 600, "type": "spent"},
-    {"id": "work_10", "nom": "Travailleur", "description": "Travaille 10 fois", "objectif": 10, "recompense": 200, "type": "work_count"},
-    {"id": "level_up", "nom": "Progresser", "description": "Monte d'un niveau", "objectif": 1, "recompense": 1000, "type": "level_ups"},
-]
+XP_PAR_MESSAGE = 15
+XP_DELAI_SECONDES = 60

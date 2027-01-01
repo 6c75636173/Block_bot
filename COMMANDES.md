@@ -2,7 +2,7 @@
 
 > Toutes les commandes ci-dessous ont été extraites **directement du bot en exécution**
 > (`bot.tree.get_commands()`), pas recopiées à la main — donc garanties synchrones avec le code.
-> 54 commandes au premier niveau, 79 en comptant les sous-commandes. La monnaie du bot s'appelle **pièces**.
+> 55 commandes au premier niveau, 82 en comptant les sous-commandes. La monnaie du bot s'appelle **pièces**.
 >
 > Pour l'architecture du code, la configuration technique et l'historique des correctifs,
 > voir `DOCUMENTATION.md`.
@@ -13,7 +13,7 @@
 
 | Commande | Description |
 |---|---|
-| `/profil [@membre]` | Profil complet : niveau, XP, pièces, streak, défis, objets |
+| `/profil [@membre]` | Profil complet : niveau, XP, pièces, streak, missions, objets |
 | `/leaderboard [categorie]` | Classement du serveur — choix : XP, Plus riches, Plus gros joueurs, Plus gros perdants, Business |
 | `/inventaire` | Inventaire complet (objets boutique + items spéciaux) |
 
@@ -28,7 +28,7 @@
 | 20 | Légende |
 | 30 | Maître |
 
-> Chaque message envoyé rapporte **15 XP**. Chaque level up donne **+50 pièces**.
+> Un message rapporte **15 XP**, au maximum une fois par minute. Chaque level up donne **+50 pièces**.
 
 ---
 
@@ -48,10 +48,21 @@
 |---|---|
 | `/avertir [@membre] [raison]` | Avertir un membre |
 | `/avertissements [@membre]` | Voir les avertissements d'un membre |
-| `/effacer_avertissements [@membre]` | Effacer tous les avertissements (admin) |
+| `/effacer_avertissements [@membre] [numero]` | Effacer tous les avertissements, ou un seul (admin) |
 | `/expulser [@membre] [raison]` | Expulser un membre |
 | `/bannir [@membre] [raison]` | Bannir un membre |
-| `/nettoyer [nombre]` | Supprimer des messages (max 100) |
+| `/debannir [utilisateur] [raison]` | Lever un bannissement (collez l'identifiant si la personne n'apparaît pas) |
+| `/nettoyer [nombre] [@membre]` | Supprimer des messages (max 100) |
+
+### Sanctions automatiques (`/sanctions ...`, Admin)
+
+| Sous-commande | Description |
+|---|---|
+| `/sanctions ajouter [avertissements] [action] [minutes]` | À ce nombre d'avertissements : exclusion temporaire, expulsion ou bannissement |
+| `/sanctions retirer [avertissements]` | Retirer un palier |
+| `/sanctions voir` | Voir les paliers |
+
+Aucun palier n'est actif par défaut.
 
 ---
 
@@ -64,7 +75,8 @@
 | `/liberer [@membre]` | Libère un prisonnier manuellement |
 
 Crée automatiquement le rôle `🔒 Prison` et le salon `#prison` si absents. Anciens rôles
-restaurés à la libération. Vérification des libérations automatiques toutes les 60 secondes.
+restaurés à la libération. Vérification des libérations automatiques toutes les 30 secondes.
+Un prisonnier qui quitte le serveur puis revient retourne en prison jusqu'à la fin de sa peine.
 
 ---
 
@@ -73,23 +85,25 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 | Commande | Description |
 |---|---|
 | `/pile_ou_face [mise] [pile/face]` | Pile ou face — 50/50, gain x2 (mise min. 10) |
-| `/blackjack [mise]` | Blackjack contre le bot (mise min. 50, x2.5 si blackjack naturel) |
-| `/roulette [mise]` | Roulette russe — 1 chance sur 5 de perdre la mise, x5 si vous survivez (mise 10 à 100) |
-| `/roulette_sovietique [mise]` | 5 chances sur 6 de mourir, x2.5 si survie (mise max 1000) |
+| `/blackjack [mise]` | Blackjack contre le bot (mise min. 50, x2.5 si blackjack naturel), mise bloquée dès le début |
+| `/roulette [mise]` | Roulette russe — 1 chance sur 5 de perdre la mise, x1.2 si vous survivez (mise 10 à 100) |
+| `/roulette_sovietique [mise]` | 5 chances sur 6 de mourir, x5.5 si survie (mise 50 à 1000) |
 | `/machine_a_sous [mise]` | Machine à sous avec jackpot progressif (cooldown 10s après la fin du spin) |
 | `/des [nombre] [faces]` | Lancer des dés (1-10 dés, 4/6/8/12/20 faces) |
-| `/poker [@adversaire] [mise]` | Poker Texas Hold'em 1v1 (buy-in 10-1000) |
+| `/poker [@adversaire] [mise]` | Poker Texas Hold'em 1v1 (buy-in 10-1000), chacun voit ses cartes avec 👀 |
 | `/course [cheval] [mise]` | Course de chevaux (10-1000 pièces, cooldown 2min) |
 
 **Chevaux disponibles :**
 
-| Cheval | Vitesse | Multiplicateur si victoire |
+| Cheval | Chances de gagner | Gain si victoire |
 |---|---|---|
-| 🐎 Thunder | 1–3 | x2.5 |
-| 🏇 Lightning | 1–4 | x3.0 |
-| 🐴 Spirit | 2–3 | x2.0 |
-| 🦄 Mystique | 1–5 | x4.0 |
-| 🎠 Carousel | 2 fixe | x1.5 |
+| 🎠 Carousel | 30% | x3 |
+| 🐴 Spirit | 25% | x3.7 |
+| 🐎 Thunder | 20% | x4.6 |
+| 🏇 Lightning | 15% | x6.1 |
+| 🦄 Mystique | 10% | x9.2 |
+
+> Tous les jeux contre le bot rendent en moyenne un peu moins que la mise, sauf pile ou face (50/50).
 
 ---
 
@@ -112,6 +126,8 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 | `/epouser [@membre]` | Demander quelqu'un en mariage |
 | `/divorce` | Divorcer de son partenaire |
 | `/partenaire [@membre]` | Voir le partenaire d'un membre |
+
+> Chaque conjoint reçoit 10% des gains de l'autre au casino, au travail, aux crimes et aux braquages.
 
 ---
 
@@ -157,16 +173,28 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 
 | Commande | Description |
 |---|---|
-| `/missions` | Missions quotidiennes et hebdomadaires |
-| `/recuperer_mission [mission_id] [type]` | Réclamer une récompense de mission complétée (type: daily ou weekly) |
+| `/missions` | Défi du jour, missions quotidiennes et hebdomadaires, bouton 🎁 pour tout récupérer |
 
-**Types de missions quotidiennes :**
-- 💬 Bavard — Envoie 50 messages → 500 pièces
-- 🎲 Chanceux — Gagne 3 parties de pile ou face → 300 pièces
-- 👷 Travailleur — Travaille 10 fois → 200 pièces
-- 💸 Dépensier — Dépense 500 pièces → 600 pièces
-- 🎰 Joueur — Joue 5 fois au casino → 400 pièces
-- 📈 Progresser — Monte d'un niveau → 1000 pièces
+| Mission quotidienne | Objectif | Récompense |
+|---|---|---|
+| 💬 Bavard | 50 messages | 20 pièces + ticket Triple Match |
+| 🎰 Chanceux | 3 parties de casino gagnées | Caisse Argent |
+| 🎲 Joueur | 5 parties de casino | 100 pièces |
+| 🎫 Gratteur | 5 tickets grattés | Ticket Lucky 7 |
+| 📦 Collectionneur | 3 caisses ouvertes | 50 pièces |
+| 💸 Dépensier | 500 pièces dépensées | 100 pièces |
+| 👷 Travailleur | Travailler 3 fois | 100 pièces |
+| 📈 Progresser | Monter d'un niveau | 200 pièces |
+
+| Mission hebdomadaire | Objectif | Récompense |
+|---|---|---|
+| 🎲 Joueur Assidu | 50 parties de casino | Caisse Or + 100 pièces |
+| 💰 Riche | 500 pièces gagnées au casino | Objet au hasard + 200 pièces |
+| 🎫 Maître Gratteur | 25 tickets grattés | Caisse Légendaire |
+| 📦 Grand ouvreur | 15 caisses ouvertes | 300 pièces + ticket Royal |
+
+> **⭐ Défi du jour :** une des missions quotidiennes, tirée au sort chaque jour pour chaque joueur, rapporte
+> 300 pièces de plus. Le poker et les duels ne comptent pas comme des parties de casino.
 
 ---
 
@@ -192,7 +220,11 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 | 🍀 Lucky 7 | 25 pièces | Grille 2x3, trouve des 7 |
 | 💰 Jackpot | 50 pièces | Grille 3x3, aligne des montants |
 | 👑 Royal Scratch | 100 pièces | Grille 3x3, symboles royaux |
-| 🎁 Mystery Box | 5 pièces | Ticket 1x1, 1 chance sur 3 de gagner entre 10 et 100 pièces |
+| 🎁 Mystery Box | 5 pièces | Ticket 1x1, 1 chance sur 3 de gagner entre 5 et 14 pièces |
+
+> Un ticket sur cinq du même type est offert. Les tickets gratuits (caisses, missions) sont utilisés en premier.
+> Un objet est garanti après 4 000 pièces dépensées en caisses sans en trouver.
+> Chaque bonus d'objet rapporte au maximum la valeur de l'objet, en pièces.
 
 **Recettes de craft :**
 
@@ -223,8 +255,8 @@ restaurés à la libération. Vérification des libérations automatiques toutes
 | Commande | Description |
 |---|---|
 | `/creer_pari [question] [option1] [option2]` | Créer un pari |
-| `/parier [id] [option] [montant]` | Parier sur un résultat |
-| `/fermer_pari [id] [gagnant]` | Fermer le pari et distribuer les gains (créateur uniquement) |
+| `/parier [id] [option] [montant]` | Parier sur un résultat ; parier à nouveau sur la même option augmente la mise |
+| `/fermer_pari [id] [gagnant]` | Fermer le pari et distribuer les gains (créateur ou admin n'ayant pas parié) |
 | `/paris` | Voir les paris actifs |
 
 ---
@@ -250,10 +282,10 @@ semaine tous les 7 jours (+1000 pièces).
 
 | Période | Horaires | Bonus |
 |---|---|---|
-| 🌅 Aube | 6h–8h | Machine à sous +25%, Tickets -10% |
-| ☀️ Jour | 8h–18h | Travail +30% |
-| 🌆 Crépuscule | 18h–20h | Machine à sous +50%, Tickets -15% |
-| 🌙 Nuit | 20h–6h | Crime +50% |
+| 🌅 Aube | 6h–8h | Travail +15%, Machine à sous +10%, Tickets -10% |
+| ☀️ Jour | 8h–18h | Travail +30%, Crime -20% |
+| 🌆 Crépuscule | 18h–20h | Crime +20%, Machine à sous +20%, Tickets -15% |
+| 🌙 Nuit | 20h–6h | Machine à sous +5%, Crime +50%, Travail -30% |
 
 ---
 
@@ -275,7 +307,7 @@ semaine tous les 7 jours (+1000 pièces).
 | 💔 Divorced | Divorce | 100 pièces |
 | 👑 Gang Leader | Crée un gang | 500 pièces |
 | 👷 Worker | Travaille 50 fois | 1 000 pièces |
-| 🔫 Criminal | Commets 20 crimes | 800 pièces |
+| 🔫 Criminal | Réussis 20 crimes | 800 pièces |
 | 🏦 Heist Master | Réussis 10 braquages | 1 500 pièces |
 
 ---
@@ -292,10 +324,7 @@ semaine tous les 7 jours (+1000 pièces).
 
 Captcha visuel dans le salon configuré, expire après 10 minutes.
 
-> ⚠️ Discord ne permet pas de restreindre finement les permissions par sous-commande via
-> l'intégration native — si des membres non-admin accèdent à `configurer`/`desactiver`/
-> `verifier_membre`, vérifie manuellement les permissions du groupe dans Paramètres du
-> serveur → Intégrations.
+> Le bot vérifie lui-même ces permissions, car Discord ne sait pas les régler par sous-commande.
 
 ---
 
@@ -321,7 +350,7 @@ Un salon de logs configuré reçoit aussi automatiquement les erreurs de command
 | `/anniversaire configurer_salon [#salon]` | (Admin) Salon d'annonces |
 | `/anniversaire configurer_role [@role]` | (Admin) Rôle temporaire du jour J |
 
-Le jour J : +500 pièces automatiques + annonce dans le salon configuré (une fois par an).
+Le jour J : +500 pièces automatiques + annonce dans le salon configuré (un seul cadeau par an).
 
 ---
 
@@ -345,8 +374,8 @@ de boutique affichent un message ✅/❌ avant d'agir (30s, seul l'auteur peut c
 **Rôles temporaires** (bouton 🛍️ Boutique → Rôle temporaire) : le bot crée le rôle Discord
 automatiquement s'il n'existe pas, l'attribue à l'achat, et le retire après la durée
 choisie. Racheter avant expiration **prolonge** le temps restant (additionne, ne reset
-pas). Quand plus personne ne l'a, le rôle est supprimé du serveur.
+pas). Quand plus personne ne l'a, le rôle est supprimé du serveur s'il avait été créé par le bot.
 
 ---
 
-*Liste comparée aux commandes réellement chargées par le bot le 31/12/2026.*
+*Liste comparée aux commandes réellement chargées par le bot le 02/01/2027.*

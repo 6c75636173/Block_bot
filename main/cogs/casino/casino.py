@@ -1,69 +1,156 @@
-import asyncio
-
 import discord
 from discord import app_commands
+import asyncio
 import random
 
 import core
+import progression
+
+# ========== RÈGLES DES ROULETTES ==========
+# Retour moyen = chances de survie x multiplicateur : toujours un peu sous 1 pour que
+# la maison garde l'avantage (voir tests/test_equilibrage.py).
+ROULETTE_RUSSE = {"survie": 4 / 5, "multiplicateur": 1.2}
+ROULETTE_SOVIETIQUE = {"survie": 1 / 6, "multiplicateur": 5.5}
+
+
+def mise_invalide(user_id, mise, minimum, maximum=None):
+    """Message d'erreur si la mise est refusée, sinon None."""
+    if mise < minimum:
+        return f"❌ Mise minimum : {minimum} pièces !"
+    if maximum is not None and mise > maximum:
+        return f"❌ Mise maximum : {maximum} pièces !"
+    solde = core.get_user_data(user_id)["pieces"]
+    if solde < mise:
+        return f"❌ Vous n'avez que {solde} pièces !"
+    return None
+
+
+def jouer(user_id, mise, retour):
+    """Débite la mise et règle la partie d'un coup (jeux à tirage immédiat)."""
+    core.get_user_data(user_id)["pieces"] -= mise
+    return progression.regler_partie(user_id, mise, retour)
+
+
+# ========== BLACKJACK ==========
+
+def calculate_hand(hand):
+    value = sum(10 if card in ('J', 'Q', 'K') else 11 if card == 'A' else int(card) for card in hand)
+    aces = hand.count('A')
+    while value > 21 and aces:
+        value -= 10
+        aces -= 1
+    return value
+
+
+class BlackjackView(discord.ui.View):
+    """La mise est bloquée dès le début ; sans réponse, le joueur « reste » avec sa main."""
+
+    def __init__(self, interaction, mise, mise_id, deck, player_hand, dealer_hand):
+        super().__init__(timeout=60)
+        self.interaction = interaction
+        self.mise = mise
+        self.mise_id = mise_id
+        self.deck = deck
+        self.player_hand = player_hand
+        self.dealer_hand = dealer_hand
+
+    async def interaction_check(self, interaction: discord.Interaction):
+        if interaction.user.id != self.interaction.user.id:
+            await interaction.response.send_message("❌ Ce n'est pas votre jeu !", ephemeral=True)
+            return False
+        return True
+
+    def en_cours(self):
+        embed = discord.Embed(title="🃏 Blackjack", color=discord.Color.blue())
+        embed.add_field(name="Votre main", value=f"{' '.join(self.player_hand)} = **{calculate_hand(self.player_hand)}**", inline=False)
+        embed.add_field(name="Main du croupier", value=f"{self.dealer_hand[0]} 🎴", inline=False)
+        embed.set_footer(text="Sans réponse pendant 60 secondes, vous restez avec votre main")
+        return embed
+
+    def terminer(self):
+        """Joue la main du croupier et règle la partie. None si elle est déjà réglée."""
+        if not core.mises.cloturer(self.mise_id):
+            return None
+        self.stop()
+        mise = self.mise
+        player_value = calculate_hand(self.player_hand)
+        if player_value <= 21:
+            while calculate_hand(self.dealer_hand) < 17:
+                self.dealer_hand.append(self.deck.pop())
+        dealer_value = calculate_hand(self.dealer_hand)
+
+        if player_value > 21:
+            retour, titre, texte, color = 0, "💥 BUST !", f"Vous perdez {mise} pièces", discord.Color.red()
+        elif dealer_value > 21 or player_value > dealer_value:
+            retour, titre, texte, color = mise * 2, "✅ Victoire !", f"Vous gagnez {mise * 2} pièces !", discord.Color.green()
+        elif player_value == dealer_value:
+            retour, titre, texte, color = mise, "🤝 Égalité", "Vous récupérez votre mise", discord.Color.gold()
+        else:
+            retour, titre, texte, color = 0, "❌ Défaite", f"Vous perdez {mise} pièces", discord.Color.red()
+
+        notes = progression.regler_partie(self.interaction.user.id, mise, retour)
+        embed = discord.Embed(title="🃏 Blackjack - Résultat", color=color)
+        embed.add_field(name="Votre main", value=f"{' '.join(self.player_hand)} = **{player_value}**", inline=False)
+        embed.add_field(name="Main du croupier", value=f"{' '.join(self.dealer_hand)} = **{dealer_value}**", inline=False)
+        embed.add_field(name=titre, value=texte, inline=False)
+        progression.ajouter_notes(embed, notes)
+        embed.add_field(name="Solde", value=f"💰 {core.get_user_data(self.interaction.user.id)['pieces']} pièces")
+        return embed
+
+    @discord.ui.button(label="Tirer (Hit)", style=discord.ButtonStyle.primary)
+    async def hit(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.is_finished():
+            await interaction.response.defer()
+            return
+        self.player_hand.append(self.deck.pop())
+        if calculate_hand(self.player_hand) > 21:
+            await interaction.response.edit_message(embed=self.terminer(), view=None)
+        else:
+            await interaction.response.edit_message(embed=self.en_cours())
+
+    @discord.ui.button(label="Rester (Stand)", style=discord.ButtonStyle.success)
+    async def stand(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = self.terminer()
+        if embed is None:
+            await interaction.response.defer()
+            return
+        await interaction.response.edit_message(embed=embed, view=None)
+
+    async def on_timeout(self):
+        embed = self.terminer()
+        if embed is not None:
+            try:
+                await self.interaction.edit_original_response(embed=embed, view=None)
+            except discord.HTTPException:
+                pass
 
 
 async def setup_casino(bot):
 
     # ========== COMMANDES MINI-JEUX ==========
-    @bot.tree.command(name="pile_ou_face", description="Pile ou face - Parie vos pièces !")
+    @bot.tree.command(name="pile_ou_face", description="Pile ou face - Pariez vos pièces !")
     @app_commands.describe(mise="Nombre de pièces à miser", choix="pile ou face")
+    @app_commands.choices(choix=[
+        app_commands.Choice(name="Pile", value="pile"),
+        app_commands.Choice(name="Face", value="face"),
+    ])
     async def coinflip(interaction: discord.Interaction, mise: int, choix: str):
-        user_data = core.get_user_data(interaction.user.id)
-        choix = choix.lower()
-    
-        if choix not in ["pile", "face"]:
-            await interaction.response.send_message("❌ Choisis 'pile' ou 'face' !", ephemeral=True)
+        erreur = mise_invalide(interaction.user.id, mise, 10)
+        if erreur:
+            await interaction.response.send_message(erreur, ephemeral=True)
             return
-    
-        if mise < 10:
-            await interaction.response.send_message("❌ Mise minimum : 10 pièces !", ephemeral=True)
-            return
-    
-        if user_data["pieces"] < mise:
-            await interaction.response.send_message(f"❌ Vous n'avez que {user_data['pieces']} pièces !", ephemeral=True)
-            return
-    
+
         result = random.choice(["pile", "face"])
         won = (result == choix)
-    
-        if won:
-            user_data["pieces"] += mise
-            color = discord.Color.green()
-            emoji = "🎉"
-            message = f"C'est **{result}** ! Vous gagnez **{mise} pièces** !"
-        
-            completed_challenge = core.update_challenge_progress(interaction.user.id, "coinflip_wins", 1)
-            if completed_challenge:
-                await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
-        else:
-            user_data["pieces"] -= mise
-            color = discord.Color.red()
-            emoji = "😢"
-            message = f"C'est **{result}** ! Vous perdez **{mise} pièces**..."
-    
-        core.save_data(core.USERS_FILE, core.users_data)
-    
-        completed_challenge = core.update_challenge_progress(interaction.user.id, "casino_plays", 1)
-        if completed_challenge:
-            await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
-    
-        if not won:
-            completed_challenge = core.update_challenge_progress(interaction.user.id, "spent", mise)
-            if completed_challenge:
-                await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
-    
+        notes = jouer(interaction.user.id, mise, mise * 2 if won else 0)
+
         embed = discord.Embed(
-            title=f"{emoji} Pile ou Face",
-            description=f"Vous avez choisi : **{choix}**\n{message}",
-            color=color
+            title=f"{'🎉' if won else '😢'} Pile ou Face",
+            description=f"Vous avez choisi : **{choix}**\nC'est **{result}** ! Vous {'gagnez' if won else 'perdez'} **{mise} pièces**{' !' if won else '...'}",
+            color=discord.Color.green() if won else discord.Color.red()
         )
-        embed.add_field(name="Solde", value=f"💰 {user_data['pieces']} pièces")
-    
+        progression.ajouter_notes(embed, notes)
+        embed.add_field(name="Solde", value=f"💰 {core.get_user_data(interaction.user.id)['pieces']} pièces")
         await interaction.response.send_message(embed=embed)
 
     @bot.tree.command(name="des", description="Lance un ou plusieurs dés")
@@ -93,268 +180,100 @@ async def setup_casino(bot):
     
         await interaction.response.send_message(embed=embed)
 
-    @bot.tree.command(name="roulette", description="Roulette russe - 1 chance sur 5 de mourir, x5 la mise si vous survivez")
-    @app_commands.describe(mise="Coins à miser (max 100)")
+    @bot.tree.command(name="roulette", description="Roulette russe - 1 chance sur 5 de mourir, x1.2 la mise si vous survivez")
+    @app_commands.describe(mise="Pièces à miser (10 à 100)")
     async def roulette(interaction: discord.Interaction, mise: int):
-        user_data = core.get_user_data(interaction.user.id)
-
-        if mise < 10:
-            await interaction.response.send_message("❌ Mise minimum : 10 pièces !", ephemeral=True)
+        erreur = mise_invalide(interaction.user.id, mise, 10, 100)
+        if erreur:
+            await interaction.response.send_message(erreur, ephemeral=True)
             return
 
-        if mise > 100:
-            await interaction.response.send_message("❌ Mise maximum : 100 pièces pour la roulette russe !", ephemeral=True)
-            return
-
-        if user_data["pieces"] < mise:
-            await interaction.response.send_message(f"❌ Vous n'avez que {user_data['pieces']} pièces !", ephemeral=True)
-            return
-
-        user_data["pieces"] -= mise
-        survived = random.randint(1, 5) != 1
-
-        completed_challenge = core.update_challenge_progress(interaction.user.id, "casino_plays", 1)
+        survived = random.random() < ROULETTE_RUSSE["survie"]
+        retour = int(mise * ROULETTE_RUSSE["multiplicateur"]) if survived else 0
+        notes = jouer(interaction.user.id, mise, retour)
 
         if survived:
-            winnings = mise * 5
-            user_data["pieces"] += winnings
             embed = discord.Embed(
                 title="🎉 *CLICK* Vous survivez !",
-                description=f"Le barillet était vide.\n\nVous gagnez **{winnings} pièces** (x5) !",
+                description=f"Le barillet était vide.\n\nVous repartez avec **{retour} pièces** (x1.2) !",
                 color=discord.Color.gold()
             )
-            embed.add_field(name="💰 Solde", value=f"{user_data['pieces']} pièces")
         else:
             embed = discord.Embed(
                 title="💀 *BANG !*",
                 description=f"Le coup est parti !\n\nVous perdez votre mise : **-{mise} pièces**",
                 color=discord.Color.dark_red()
             )
-            embed.add_field(name="💰 Solde", value=f"{user_data['pieces']} pièces")
-            completed_spent = core.update_challenge_progress(interaction.user.id, "spent", mise)
-            if completed_spent:
-                completed_challenge = completed_spent
-
-        core.save_data(core.USERS_FILE, core.users_data)
-
+        progression.ajouter_notes(embed, notes)
+        embed.add_field(name="💰 Solde", value=f"{core.get_user_data(interaction.user.id)['pieces']} pièces")
         embed.add_field(
             name="📜 Règles",
-            value="1 chance sur 5 de perdre toute la mise • x5 la mise si vous survivez",
+            value="1 chance sur 5 de perdre toute la mise • x1.2 la mise si vous survivez",
             inline=False
         )
-
         await interaction.response.send_message(embed=embed)
-
-        if completed_challenge:
-            await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
 
     # ========== ROULETTE SOVIÉTIQUE ==========
 
-    @bot.tree.command(name="roulette_sovietique", description="Roulette soviétique - 5 chances sur 6 de mourir, x2.5 si survie !")
-    @app_commands.describe(mise="Coins à miser (max 1000)")
+    @bot.tree.command(name="roulette_sovietique", description="Roulette soviétique - 5 chances sur 6 de mourir, x5.5 si survie !")
+    @app_commands.describe(mise="Pièces à miser (50 à 1000)")
     async def soviet_roulette(interaction: discord.Interaction, mise: int):
-        user_data = core.get_user_data(interaction.user.id)
-    
-        if mise < 50:
-            await interaction.response.send_message("❌ Mise minimum : 50 pièces !", ephemeral=True)
+        erreur = mise_invalide(interaction.user.id, mise, 50, 1000)
+        if erreur:
+            await interaction.response.send_message(erreur, ephemeral=True)
             return
-    
-        if mise > 1000:
-            await interaction.response.send_message("❌ Mise maximum : 1000 pièces !", ephemeral=True)
-            return
-    
-        if user_data["pieces"] < mise:
-            await interaction.response.send_message(f"❌ Vous n'avez que {user_data['pieces']} pièces !", ephemeral=True)
-            return
-    
+
+        # Réglée avant l'animation : on ne peut pas dépenser la mise pendant qu'elle tourne
+        survived = random.random() < ROULETTE_SOVIETIQUE["survie"]
+        retour = int(mise * ROULETTE_SOVIETIQUE["multiplicateur"]) if survived else 0
+        notes = jouer(interaction.user.id, mise, retour)
+        solde = core.get_user_data(interaction.user.id)["pieces"]
+
         await interaction.response.send_message("☭ *Le barillet soviétique tourne... 5 balles sur 6...*")
         await asyncio.sleep(2)
-    
-        survived = random.randint(1, 6) == 6
-    
-        completed_challenge = core.update_challenge_progress(interaction.user.id, "casino_plays", 1)
-    
+
         if survived:
-            winnings = int(mise * 2.5)
-            user_data["pieces"] += winnings
-            core.save_data(core.USERS_FILE, core.users_data)
-        
             embed = discord.Embed(
                 title="☭ *CLICK* MIRACLE SOVIÉTIQUE !",
-                description=f"Vous avez survécu contre toute attente !\n\nVous gagnez **{winnings} pièces** (x2.5) !",
+                description=f"Vous avez survécu contre toute attente !\n\nVous repartez avec **{retour} pièces** (x5.5) !",
                 color=discord.Color.gold()
             )
-            embed.add_field(name="💰 Solde", value=f"{user_data['pieces']} pièces")
             embed.set_footer(text="☭ La chance du prolétariat !")
-    
         else:
-            user_data["pieces"] -= mise
-            core.save_data(core.USERS_FILE, core.users_data)
-        
-            completed_challenge2 = core.update_challenge_progress(interaction.user.id, "spent", mise)
-        
             embed = discord.Embed(
                 title="💀 *BANG !*",
                 description=f"Le Goulag vous attend !\n\nVous perdez **{mise} pièces** !",
                 color=discord.Color.dark_red()
             )
-            embed.add_field(name="💰 Solde", value=f"{user_data['pieces']} pièces")
             embed.set_footer(text="☭ Pour Staline !")
-        
-            if completed_challenge2:
-                await core.complete_challenge(str(interaction.user.id), completed_challenge2, interaction.channel)
-    
+        progression.ajouter_notes(embed, notes)
+        embed.add_field(name="💰 Solde", value=f"{solde} pièces")
         await interaction.edit_original_response(content=None, embed=embed)
-    
-        if completed_challenge:
-            await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
 
-    @bot.tree.command(name="blackjack", description="Joue au blackjack contre le bot")
-    @app_commands.describe(mise="Coins à miser")
+    @bot.tree.command(name="blackjack", description="Jouez au blackjack contre le bot")
+    @app_commands.describe(mise="Pièces à miser (minimum 50)")
     async def blackjack(interaction: discord.Interaction, mise: int):
-        user_data = core.get_user_data(interaction.user.id)
-    
-        if mise < 50:
-            await interaction.response.send_message("❌ Mise minimum : 50 pièces !", ephemeral=True)
+        erreur = mise_invalide(interaction.user.id, mise, 50)
+        if erreur:
+            await interaction.response.send_message(erreur, ephemeral=True)
             return
-    
-        if user_data["pieces"] < mise:
-            await interaction.response.send_message(f"❌ Vous n'avez que {user_data['pieces']} pièces !", ephemeral=True)
-            return
-    
+
         deck = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'] * 4
         random.shuffle(deck)
-    
-        def card_value(card):
-            if card in ['J', 'Q', 'K']:
-                return 10
-            elif card == 'A':
-                return 11
-            return int(card)
-    
-        def calculate_hand(hand):
-            value = sum(card_value(card) for card in hand)
-            aces = hand.count('A')
-            while value > 21 and aces:
-                value -= 10
-                aces -= 1
-            return value
-    
         player_hand = [deck.pop(), deck.pop()]
         dealer_hand = [deck.pop(), deck.pop()]
-    
-        player_value = calculate_hand(player_hand)
-        dealer_value = calculate_hand(dealer_hand)
-    
-        embed = discord.Embed(title="🃏 Blackjack", color=discord.Color.blue())
-        embed.add_field(
-            name="Votre main",
-            value=f"{' '.join(player_hand)} = **{player_value}**",
-            inline=False
-        )
-        embed.add_field(
-            name="Main du croupier",
-            value=f"{dealer_hand[0]} 🎴",
-            inline=False
-        )
-    
-        completed_challenge = core.update_challenge_progress(interaction.user.id, "casino_plays", 1)
-    
-        if player_value == 21:
-            winnings = int(mise * 2.5)
-            user_data["pieces"] += winnings - mise
-            core.save_data(core.USERS_FILE, core.users_data)
-            embed.add_field(name="🎉 BLACKJACK !", value=f"Vous gagnez {winnings} pièces !", inline=False)
-            await interaction.response.send_message(embed=embed)
-        
-            if completed_challenge:
-                await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
-            return
-    
-        embed.set_footer(text="Utilise les boutons pour jouer")
-    
-        class BlackjackView(discord.ui.View):
-            def __init__(self, player_id):
-                super().__init__(timeout=60)
-                self.value = None
-                self.player_id = player_id
-        
-            @discord.ui.button(label="Tirer (Hit)", style=discord.ButtonStyle.primary)
-            async def hit(self, button_interaction: discord.Interaction, button: discord.ui.Button):
-                if button_interaction.user.id != self.player_id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas votre jeu !", ephemeral=True)
-                    return
-            
-                player_hand.append(deck.pop())
-                player_value = calculate_hand(player_hand)
-            
-                if player_value > 21:
-                    user_data["pieces"] -= mise
-                    core.save_data(core.USERS_FILE, core.users_data)
-                
-                    completed = core.update_challenge_progress(self.player_id, "spent", mise)
-                
-                    embed = discord.Embed(title="🃏 Blackjack - Résultat", color=discord.Color.red())
-                    embed.add_field(name="Votre main", value=f"{' '.join(player_hand)} = **{player_value}**", inline=False)
-                    embed.add_field(name="💥 BUST !", value=f"Vous perdez {mise} pièces", inline=False)
-                    embed.add_field(name="Solde", value=f"💰 {user_data['pieces']} pièces")
-                
-                    await button_interaction.response.edit_message(embed=embed, view=None)
-                    self.stop()
-                
-                    if completed:
-                        await core.complete_challenge(str(self.player_id), completed, button_interaction.channel)
-                else:
-                    embed = discord.Embed(title="🃏 Blackjack", color=discord.Color.blue())
-                    embed.add_field(name="Votre main", value=f"{' '.join(player_hand)} = **{player_value}**", inline=False)
-                    embed.add_field(name="Main du croupier", value=f"{dealer_hand[0]} 🎴", inline=False)
-                    await button_interaction.response.edit_message(embed=embed)
-        
-            @discord.ui.button(label="Rester (Stand)", style=discord.ButtonStyle.success)
-            async def stand(self, button_interaction: discord.Interaction, button: discord.ui.Button):
-                if button_interaction.user.id != self.player_id:
-                    await button_interaction.response.send_message("❌ Ce n'est pas votre jeu !", ephemeral=True)
-                    return
-            
-                dealer_value = calculate_hand(dealer_hand)
-                while dealer_value < 17:
-                    dealer_hand.append(deck.pop())
-                    dealer_value = calculate_hand(dealer_hand)
-            
-                player_value = calculate_hand(player_hand)
-            
-                embed = discord.Embed(title="🃏 Blackjack - Résultat", color=discord.Color.blue())
-                embed.add_field(name="Votre main", value=f"{' '.join(player_hand)} = **{player_value}**", inline=False)
-                embed.add_field(name="Main du croupier", value=f"{' '.join(dealer_hand)} = **{dealer_value}**", inline=False)
-            
-                if dealer_value > 21 or player_value > dealer_value:
-                    winnings = mise * 2
-                    user_data["pieces"] += winnings - mise
-                    embed.add_field(name="✅ Victoire !", value=f"Vous gagnez {winnings} pièces !", inline=False)
-                    embed.color = discord.Color.green()
-                elif player_value == dealer_value:
-                    embed.add_field(name="🤝 Égalité", value="Vous récupérez votre mise", inline=False)
-                    embed.color = discord.Color.gold()
-                else:
-                    user_data["pieces"] -= mise
-                
-                    completed = core.update_challenge_progress(self.player_id, "spent", mise)
-                
-                    embed.add_field(name="❌ Défaite", value=f"Vous perdez {mise} pièces", inline=False)
-                    embed.color = discord.Color.red()
-                
-                    if completed:
-                        await core.complete_challenge(str(self.player_id), completed, button_interaction.channel)
-            
-                core.save_data(core.USERS_FILE, core.users_data)
-                embed.add_field(name="Solde", value=f"💰 {user_data['pieces']} pièces")
-            
-                await button_interaction.response.edit_message(embed=embed, view=None)
-                self.stop()
-    
-        view = BlackjackView(interaction.user.id)
-        await interaction.response.send_message(embed=embed, view=view)
-    
-        if completed_challenge:
-            await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
 
+        if calculate_hand(player_hand) == 21:
+            retour = int(mise * 2.5)
+            notes = jouer(interaction.user.id, mise, retour)
+            embed = discord.Embed(title="🃏 Blackjack", color=discord.Color.gold())
+            embed.add_field(name="Votre main", value=f"{' '.join(player_hand)} = **21**", inline=False)
+            embed.add_field(name="🎉 BLACKJACK !", value=f"Vous gagnez {retour} pièces !", inline=False)
+            progression.ajouter_notes(embed, notes)
+            embed.add_field(name="Solde", value=f"💰 {core.get_user_data(interaction.user.id)['pieces']} pièces")
+            await interaction.response.send_message(embed=embed)
+            return
+
+        mise_id = core.mises.bloquer(interaction.user.id, mise)
+        view = BlackjackView(interaction, mise, mise_id, deck, player_hand, dealer_hand)
+        await interaction.response.send_message(embed=view.en_cours(), view=view)

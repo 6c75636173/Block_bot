@@ -1,18 +1,18 @@
 """
 core/bot.py — Référence partagée vers l'instance du bot (remplie par block_bot.py au
-démarrage), et fonctions utilitaires qui en dépendent : profil utilisateur, XP, défis
-quotidiens.
+démarrage), et fonctions utilitaires qui en dépendent : profil utilisateur, XP.
 """
 
+import time
+
 import discord
-import random
-from datetime import datetime
 
 from utils import save_data
-from .config import USERS_FILE, CHALLENGES_FILE, RANKS, DAILY_CHALLENGES
-from .database import users_data, challenges_data
+from .config import USERS_FILE, RANKS, XP_PAR_MESSAGE, XP_DELAI_SECONDES
+from .database import users_data
 
 bot = None
+_dernier_gain_xp = {}  # {user_id: instant du dernier message qui a rapporté de l'XP}
 
 
 def init_bot(bot_instance):
@@ -20,14 +20,13 @@ def init_bot(bot_instance):
     bot = bot_instance
 
 
-# ========== PROFIL UTILISATEUR ==========
-
 def get_user_data(user_id):
-    user_id = str(user_id)
-    if user_id not in users_data:
-        users_data[user_id] = {"xp": 0, "niveau": 1, "pieces": 100, "messages": 0, "inventaire": []}
-        save_data(USERS_FILE, users_data)
-    return users_data[user_id]
+    return users_data[str(user_id)]
+
+
+def save_users(*user_ids):
+    """Enregistre les profils donnés (tous si aucun n'est précisé)."""
+    save_data(USERS_FILE, users_data, keys=user_ids or None)
 
 
 def get_rank_name(niveau):
@@ -50,77 +49,22 @@ async def get_display_user(interaction: discord.Interaction, user_id_int: int):
     return await bot.fetch_user(user_id_int)
 
 
-def add_xp(user_id, xp_amount=15):
-    user_data = get_user_data(user_id)
-    user_data["xp"] += xp_amount
+def add_xp(user_id):
+    """Compte un message. L'XP n'est donnée qu'une fois par délai, pour ne pas payer le spam."""
+    uid = str(user_id)
+    user_data = users_data[uid]
     user_data["messages"] += 1
 
-    next_level_xp = user_data["niveau"] * 100
-    if user_data["xp"] >= next_level_xp:
-        user_data["niveau"] += 1
-        user_data["pieces"] += 50
-        save_data(USERS_FILE, users_data)
-        return True, user_data["niveau"]
+    leveled_up = False
+    maintenant = time.monotonic()
+    dernier = _dernier_gain_xp.get(uid)
+    if dernier is None or maintenant - dernier >= XP_DELAI_SECONDES:
+        _dernier_gain_xp[uid] = maintenant
+        user_data["xp"] += XP_PAR_MESSAGE
+        if user_data["xp"] >= user_data["niveau"] * 100:
+            user_data["niveau"] += 1
+            user_data["pieces"] += 50
+            leveled_up = True
 
-    save_data(USERS_FILE, users_data)
-    return False, user_data["niveau"]
-
-
-# ========== DÉFIS QUOTIDIENS ==========
-
-def assign_daily_challenge(user_id):
-    user_id = str(user_id)
-    if user_id not in challenges_data:
-        challenges_data[user_id] = {"current": {}, "completed": [], "last_reset": None}
-
-    today = datetime.now().date().isoformat()
-    last_reset = challenges_data[user_id].get("last_reset")
-
-    if last_reset != today:
-        challenge = random.choice(DAILY_CHALLENGES)
-        challenges_data[user_id]["current"] = {"challenge": challenge, "progress": 0, "assigned_date": today}
-        challenges_data[user_id]["last_reset"] = today
-        save_data(CHALLENGES_FILE, challenges_data)
-        return True
-    return False
-
-
-def update_challenge_progress(user_id, challenge_type, amount=1):
-    user_id = str(user_id)
-    if user_id not in challenges_data or not challenges_data[user_id].get("current"):
-        assign_daily_challenge(user_id)
-        return None
-
-    current = challenges_data[user_id]["current"]
-    challenge = current["challenge"]
-
-    if challenge["type"] == challenge_type:
-        current["progress"] += amount
-        save_data(CHALLENGES_FILE, challenges_data)
-        if current["progress"] >= challenge["objectif"]:
-            return challenge
-    return None
-
-
-async def complete_challenge(user_id, challenge, channel):
-    user_id_int = int(user_id)
-    user_data = get_user_data(user_id_int)
-    user = await bot.fetch_user(user_id_int)
-
-    user_data["pieces"] += challenge["recompense"]
-    challenges_data[user_id]["completed"].append({"id": challenge["id"], "date": datetime.now().isoformat()})
-    challenges_data[user_id]["current"] = {}
-
-    save_data(USERS_FILE, users_data)
-    save_data(CHALLENGES_FILE, challenges_data)
-
-    embed = discord.Embed(
-        title="🎉 DÉFI COMPLÉTÉ !",
-        description=f"{user.mention} a terminé le défi **{challenge['nom']}** !",
-        color=discord.Color.gold()
-    )
-    embed.add_field(name="Récompense", value=f"💰 +{challenge['recompense']} pièces")
-    embed.add_field(name="Nouveau solde", value=f"💰 {user_data['pieces']} pièces")
-
-    await channel.send(embed=embed)
-    assign_daily_challenge(user_id)
+    save_users(uid)
+    return leveled_up, user_data["niveau"]

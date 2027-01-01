@@ -3,6 +3,7 @@ from discord import app_commands
 
 import core
 import items_system
+import progression
 import temp_roles_system
 from utils import SPECIAL_ITEMS
 
@@ -54,14 +55,16 @@ async def execute_shop_purchase(interaction: discord.Interaction, item: str):
         role_name = item_data.get("role_name", item)
         try:
             expiry = await temp_roles_system.grant_temp_role(interaction.guild, interaction.user, role_name, item_data.get("duree_heures", 24))
-        except discord.Forbidden:
+        except (discord.HTTPException, temp_roles_system.RoleDejaPossede) as erreur:
             user_data["pieces"] += item_data["prix"]
-            core.save_data(core.USERS_FILE, core.users_data)
-            await interaction.response.send_message(
-                "❌ Le bot n'a pas la permission de gérer ce rôle (vérifie sa position dans la hiérarchie des rôles). Achat annulé, pièces remboursées.",
-                ephemeral=True
-            )
+            core.save_users(interaction.user.id)
+            if isinstance(erreur, temp_roles_system.RoleDejaPossede):
+                message = "❌ Vous avez déjà ce rôle de façon permanente. Achat annulé, pièces remboursées."
+            else:
+                message = "❌ Le bot n'a pas pu donner ce rôle (vérifiez sa position dans la hiérarchie des rôles). Achat annulé, pièces remboursées."
+            await interaction.response.send_message(message, ephemeral=True)
             return
+        progression.progresser(interaction.user.id, "depenses", item_data["prix"])
         core.save_data(core.USERS_FILE, core.users_data)
         embed = discord.Embed(title="✅ Achat réussi !", description=f"Vous avez acheté **{item}** pour {item_data['prix']} pièces !", color=discord.Color.green())
         embed.add_field(name="⏳ Rôle actif jusqu'au", value=f"<t:{int(expiry.timestamp())}:F>", inline=False)
@@ -76,9 +79,7 @@ async def execute_shop_purchase(interaction: discord.Interaction, item: str):
     user_data["inventaire"].append(item)
     core.save_data(core.USERS_FILE, core.users_data)
 
-    completed_challenge = core.update_challenge_progress(interaction.user.id, "spent", item_data["prix"])
-    if completed_challenge:
-        await core.complete_challenge(str(interaction.user.id), completed_challenge, interaction.channel)
+    progression.progresser(interaction.user.id, "depenses", item_data["prix"])
 
     embed = discord.Embed(title="✅ Achat réussi !", description=f"Vous avez acheté **{item}** pour {item_data['prix']} pièces !", color=discord.Color.green())
     if item_type == "limited":
@@ -126,8 +127,8 @@ class ShopView(discord.ui.View):
     @discord.ui.button(label="Mon inventaire", style=discord.ButtonStyle.secondary, emoji="🎒")
     async def inventory_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_data = core.get_user_data(interaction.user.id)
-        inv = user_data.get("inventaire", [])
-        content = ", ".join(inv) if inv else "Votre inventaire est vide."
+        inv = user_data.get("inventaire", []) + items_system.get_user_items(items_system.items_inventory, interaction.user.id)
+        content = ", ".join(inv)[:1900] if inv else "Votre inventaire est vide."
         await interaction.response.send_message(f"🎒 **Votre inventaire :**\n{content}", ephemeral=True)
 
 
@@ -171,7 +172,7 @@ async def setup_boutique(bot):
 
         if has_shop_items:
             shop_items_text = "\n".join([f"• {item}" for item in user_data["inventaire"]])
-            embed.add_field(name="🛒 Items Boutique", value=shop_items_text, inline=False)
+            embed.add_field(name="🛒 Items Boutique", value=shop_items_text[:1024], inline=False)
 
         if has_special_items:
             total_value = 0
@@ -183,7 +184,7 @@ async def setup_boutique(bot):
                 special_text += f"{item}{suffix}\n*{info['description']}* — 💎 {info['value']} pièces\n\n"
                 total_value += info['value'] * qty
 
-            embed.add_field(name="✨ Items Spéciaux", value=special_text.strip(), inline=False)
+            embed.add_field(name="✨ Items Spéciaux", value=special_text.strip()[:1024], inline=False)
             embed.add_field(name="💰 Valeur totale items spéciaux", value=f"{total_value} pièces", inline=False)
 
         await interaction.response.send_message(embed=embed)
